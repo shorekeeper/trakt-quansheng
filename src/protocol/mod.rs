@@ -1,17 +1,7 @@
 //! Command recognition independent of USART, DMA, and RF.
-//!
-//! Each byte is offered to channel framing first. Active or newly entered
-//! binary framing suppresses the screenshot matcher, including the body's
-//! final CRC byte. A pending complete import does not prevent screenshots
-//! or export requests, but another import body is drained without overwrite.
-//!
-//! The caller polls expiry using observed ticks and resets partial framing
-//! after transport loss. Reset never releases a complete staged import.
-//! Events request work; they do not acknowledge application or write storage.
-//!
-//! One production Requests instance owns the static channel payload.
-//! Multiple physical transports must share or arbitrate that owner rather
-//! than independently borrowing the same payload.
+//! Each byte is offered to channel framing first. Active or newly entered binary framing suppresses the screenshot matcher, including the body's final CRC byte. A pending complete import does not prevent screenshots or export requests, but another import body is drained without overwrite.
+//! The caller polls expiry using observed ticks and resets partial framing after transport loss. Reset never releases a complete staged import. Events request work; they do not acknowledge application or write storage.
+//! One production Requests instance owns the static channel payload. Multiple physical transports must share or arbitrate that owner rather than independently borrowing the same payload.
 
 pub(crate) mod channels;
 pub(crate) mod packets;
@@ -57,8 +47,7 @@ pub(crate) struct Requests<'a> {
 }
 
 impl Requests<'static> {
-    /// Construct once with no other owner of the static import payload.
-    /// Initialization changes parser state only and performs no device I/O.
+    /// Construct once with no other owner of the static import payload. Initialization changes parser state only and performs no device I/O.
     pub(crate) unsafe fn new() -> Self {
         Self::with_channels(unsafe { channels::Decoder::new() })
     }
@@ -326,5 +315,19 @@ const _: () = {
     quiet(&mut requests, b"TKJI\n", 1);
     quiet(&mut requests, &packet, 1);
     assert!(requests.version() == 9);
+
+    requests.finish();
+    quiet(&mut requests, b"TKLI\n", 2);
+    quiet(&mut requests, packet.split_at(323).0, 2);
+    assert!(matches!(requests.byte(packet[323], 2), Event::Import));
+    assert!(requests.version() == 10);
+
+    quiet(&mut requests, b"TKKI\n", 3);
+    quiet(&mut requests, &packet, 3);
+    assert!(requests.version() == 10);
+
+    requests.finish();
+    quiet(&mut requests, b"TKMI\n", 4);
+    assert!(!requests.pending());
 };
 

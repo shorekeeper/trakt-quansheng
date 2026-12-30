@@ -34,7 +34,7 @@ function Get-TraktVariantTable {
         },
         [pscustomobject]@{
             Name = 'compact'
-            Features = [string[]]@('uart')
+            Features = [string[]]@('uart', 'flash-read')
         },
         [pscustomobject]@{
             Name = 'standalone'
@@ -55,6 +55,14 @@ function Get-TraktVariantTable {
         [pscustomobject]@{
             Name = 'fsk-debug'
             Features = [string[]]@('diagnostics', 'debug-tools', 'uart', 'fsk')
+        },
+        [pscustomobject]@{
+            Name = 'cw-id'
+            Features = [string[]]@('cw', 'ptt-id')
+        },
+        [pscustomobject]@{
+            Name = 'cw-local'
+            Features = [string[]]@('cw')
         },
         [pscustomobject]@{
             Name = 'cw'
@@ -114,12 +122,14 @@ function Invoke-TraktVariantTests {
             $expected = [ordered]@{
                 full = 'diagnostics,spectrum,uart'
                 radio = 'spectrum,uart'
-                compact = 'uart'
+                compact = 'uart,flash-read'
                 standalone = ''
                 debug = 'diagnostics,debug-tools,uart'
                 'full-fam' = 'diagnostics,spectrum,uart,fam'
                 fsk = 'uart,fsk'
                 'fsk-debug' = 'diagnostics,debug-tools,uart,fsk'
+                'cw-id' = 'cw,ptt-id'
+                'cw-local' = 'cw'
                 cw = 'uart,cw'
                 'cw-debug' = 'diagnostics,uart,cw,cw-debug'
             }
@@ -143,6 +153,18 @@ function Invoke-TraktVariantTests {
                 }
             }
             $true
+        }
+        'Standalone CW excludes UART and retains carrier keying' = {
+            $variant = Get-TraktVariant 'cw-local'
+            $elf = New-TraktStartupFixture -Variant 'cw-local'
+
+            Assert-TraktStartupImage -Elf $elf -Variant 'cw-local'
+
+            $variant.Features.Count -eq 1 -and
+                $variant.Features[0] -ceq 'cw' -and
+                $elf.Memory.UartRamBytes -eq 0 -and
+                $elf.Memory.SpectrumRamBytes -eq 0 -and
+                $elf.Memory.DiagnosticRamBytes -eq 0
         }
         'Debug has extended tools and UART but no Spectrum' = {
             $features = (Get-TraktVariant debug).Features
@@ -182,12 +204,70 @@ function Invoke-TraktVariantTests {
             }
             $true
         }
-        'Default CI selects the complete matrix' = {
+        'Default CI checks every named composition' = {
             $options = Read-TraktBuildOptions @() -DefaultVariant all
-            $options.Variant -ceq 'all' -and
-                (Get-TraktFirmwareUiSteps all) -eq
-                    (1 + 10 * @(Get-TraktVariantNames).Count) -and
-                (Get-TraktFirmwareUiSteps debug) -eq 11
+
+            if ($options.Variant -cne 'all') {
+                throw 'Default matrix selection changed.'
+            }
+
+            $plan = @(Get-TraktFirmwarePlan all)
+            $stages = 1
+
+            foreach ($name in Get-TraktVariantNames) {
+                $entries = @($plan | Where-Object {
+                    $_.Variant -ceq $name
+                })
+
+                $expected = if ($name -cin 'fsk-debug','cw-debug','cw-id') {
+                    1
+                } else {
+                    2
+                }
+
+                if ($entries.Count -ne $expected) {
+                    throw "Unexpected CI entry count: $name"
+                }
+
+                if ($entries[0].Profile -cne 'dev' -or
+                    -not $entries[0].CheckOnly -or
+                    $entries[0].Stages -ne 3) {
+                    throw "Missing development source check: $name"
+                }
+
+                $stages += 3
+
+                if ($expected -eq 2) {
+                    if ($entries[1].Profile -cne 'release' -or
+                        $entries[1].CheckOnly -or
+                        $entries[1].Stages -ne 5) {
+                        throw "Missing release image validation: $name"
+                    }
+
+                    $stages += 5
+                }
+            }
+
+            (Get-TraktFirmwareUiSteps all) -eq $stages
+        }
+
+        'Explicit CI selection requires a release image' = {
+            foreach ($name in Get-TraktVariantNames) {
+                $entries = @(Get-TraktFirmwarePlan $name)
+
+                if ($entries.Count -ne 2 -or
+                    $entries[0].Variant -cne $name -or
+                    $entries[0].Profile -cne 'dev' -or
+                    -not $entries[0].CheckOnly -or
+                    $entries[1].Variant -cne $name -or
+                    $entries[1].Profile -cne 'release' -or
+                    $entries[1].CheckOnly -or
+                    (Get-TraktFirmwareUiSteps $name) -ne 9) {
+                    throw "Incorrect explicit CI plan: $name"
+                }
+            }
+
+            $true
         }
         'Every named fixture passes with correct optional accounting' = {
             foreach ($name in Get-TraktVariantNames) {

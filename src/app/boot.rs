@@ -1,14 +1,6 @@
 //! Boot presentation over the existing foreground acquisition work.
-//!
-//! LCD, calibration, journal loading, and the first battery result progress
-//! while this screen is visible. The static font requires no rasterization
-//! cache. Loading makes no automatic storage write.
-//!
-//! Normal controls and RF admission wait until the four tasks terminate
-//! and the screen has been visible for at least 800 nominal ticks.
-//! A five-second upper bound releases the UI with a warning instead of
-//! concealing failed acquisition behind an endless progress animation.
-//! RF and storage drivers retain their independent error handling.
+//! LCD, calibration, journal loading, and the first battery result progress while this screen is visible. The static font requires no rasterization cache. Loading makes no automatic storage write.
+//! Normal controls and RF admission wait until the four tasks terminate and the screen has been visible for at least 800 nominal ticks. A five-second upper bound releases the UI with a warning instead of concealing failed acquisition behind an endless progress animation. RF and storage drivers retain their independent error handling.
 
 use crate::app::time::reached;
 use crate::drivers::adc::Reading;

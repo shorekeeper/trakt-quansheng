@@ -1,17 +1,7 @@
 //! Transmit power labels and checked timeout selections.
-//!
-//! Power indices 0..4 identify Low1..Low5; 5..9 identify Medium1..Medium5;
-//! 10..12 identify High1..High3. Index 13 selects factory High without an
-//! additive boost. Labels identify PA-code profiles, not measured watts.
-//!
-//! TOT includes the admitted attempt's preparation, any selected-VFO receive
-//! qualification, local permit audio, speech, and Roger. No Off value exists.
-//! Choices are 15, 30, 60, 90, 120, and 180 seconds, with 30 seconds as default.
-//!
-//! The foreground retains one fixed attempt start and duration. The SysTick
-//! guard uses that start with an extra 1000 observed ticks and is armed before
-//! TX setup. Watchdog service remains independent of SysTick progress.
-//! Changing settings cannot extend an already active attempt.
+//! Power indices 0..4 identify Low1..Low5; 5..9 identify Medium1..Medium5; 10..12 identify High1..High3. Index 13 selects factory High without an additive boost. Labels identify PA-code profiles, not measured watts.
+//! TOT includes the admitted attempt's preparation, any selected-VFO receive qualification, local permit audio, speech, and Roger. No Off value exists. Choices are 15, 30, 60, 90, 120, and 180 seconds, with 30 seconds as default.
+//! The foreground retains one fixed attempt start and duration. The SysTick guard uses that start with an extra 1000 observed ticks and is armed before TX setup. Watchdog service remains independent of SysTick progress. Changing settings cannot extend an already active attempt.
 
 pub(crate) const POWER_COUNT: u8 = 14;
 pub(crate) const DEFAULT_TOT: u8 = 1;

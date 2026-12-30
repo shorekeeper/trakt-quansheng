@@ -1,23 +1,14 @@
 //! Serial flash commands constrained to the board and Trakt record area.
-//!
-//! Reads use physical addresses. Erase accepts only one of the two record
-//! sectors; program accepts only their first 512 bytes and cannot cross a
-//! 256-byte page. Chip erase, status writes, and arbitrary write addresses
-//! are not exposed.
-//!
-//! Program data is supplied on each poll and must remain unchanged until
-//! Done. The driver owns no page buffer. A request has a 250-tick wire
-//! deadline; program and erase completion are checked by the journal.
-//!
-//! A failed transaction disables SPI2 and releases CS. It cannot undo an
-//! operation already accepted by the flash.
+//! Reads use physical addresses. Journal erase accepts only one of the two settings sectors. Journal programming is restricted to their first 512 bytes and cannot cross a 256-byte page.
+//! The separate editor installation image additionally accepts one complete page number within its fixed twelve-KiB editor bank. The caller cannot supply an absolute destination or a variable program length. No editor erase operation exists. Normal firmware does not compile this command. Chip erase, status writes and arbitrary program addresses are excluded.
+//! Program data is supplied on each poll and must remain unchanged until Done. The driver owns no page buffer. A request has a 250-tick wire deadline; program and erase completion are checked by the journal.
+//! A failed transaction disables SPI2 and releases CS. It cannot undo an operation already accepted by the flash.
 
 use crate::app::time::reached;
 use crate::mcu::{self, spi::{Progress, Spi}};
 
 pub(crate) const CAPACITY: u32 = 2 * 1024 * 1024;
-// Fixed allocation for this board. Boot rescans both complete sectors;
-// an unknown header or occupied tail still prevents reclamation.
+// Fixed allocation for this board. Boot rescans both complete sectors; an unknown header or occupied tail still prevents reclamation.
 pub(crate) const RECORD_SECTORS: [u32; 2] = [0x197000, 0x198000];
 
 #[derive(Clone, Copy)]
@@ -30,6 +21,8 @@ pub(crate) enum Query {
     Disable,
     Erase { slot: u8 },
     Program { slot: u8, offset: u16, length: u16 },
+    #[cfg(feature = "editor-install")]
+    EditorPage { page: u8 },
 }
 
 struct Header {
@@ -102,6 +95,16 @@ const fn header(query: Query) -> Option<Header> {
                 None => None,
             }
         }
+
+        #[cfg(feature = "editor-install")]
+        Query::EditorPage { page } => {
+            match crate::editor_bank::page_address(page) {
+                Some(address) => Some(addressed(
+                    0x02, address, crate::editor_bank::PAGE, true,
+                )),
+                None => None,
+            }
+        }
     }
 }
 
@@ -114,9 +117,7 @@ pub(crate) const fn suspended(id: u32, status2: u32) -> bool {
     status2 & mask != 0
 }
 
-/// Write admission is deliberately narrower than read admission.
-/// All Boya BP bits, CMP, suspend, WIP, and an inherited WEL must be clear.
-/// SRP and security-register lock bits do not authorize a status change.
+/// Write admission is deliberately narrower than read admission. All Boya BP bits, CMP, suspend, WIP, and an inherited WEL must be clear. SRP and security-register lock bits do not authorize a status change.
 pub(crate) const fn writable(id: u32, status1: u32, status2: u32) -> bool {
     id == 0x684015 && status1 & 0x7F == 0 && status2 & 0xC4 == 0
 }
@@ -275,6 +276,38 @@ const _: () = {
     assert!(program_address(0, 511, 2).is_none());
     assert!(program_address(0, 512, 1).is_none());
     assert!(program_address(0, 0, 0).is_none());
+
+    #[cfg(feature = "editor-install")]
+    {
+        let mut index = 0u16;
+
+        while index <= 255 {
+            let command = header(Query::EditorPage { page: index as u8 });
+
+            if (index as usize) < crate::editor_bank::PAGES {
+                let command = match command {
+                    Some(value) => value,
+                    None => panic!("editor page rejected"),
+                };
+
+                assert!(command.program);
+                assert!(command.data == 256);
+                assert!(command.length == 4);
+                assert!(command.bytes[0] == 0x02);
+
+                let address = ((command.bytes[1] as u32) << 16)
+                    | ((command.bytes[2] as u32) << 8)
+                    | command.bytes[3] as u32;
+
+                assert!(address == crate::editor_bank::BASE
+                    + index as u32 * 256);
+            } else {
+                assert!(command.is_none());
+            }
+
+            index += 1;
+        }
+    }
 
     assert!(header(Query::Erase { slot: 2 }).is_none());
     assert!(header(Query::Read { address: CAPACITY - 1, length: 1 }).is_some());

@@ -1,8 +1,5 @@
 //! Host checks of the absent comparator used by CW firmware compositions.
-//!
-//! This production owner has no RF transport dependency. The test checks
-//! its zero-sized state, rejected activation, and unavailable observations.
-//! It does not execute a radio or establish behavior of the active driver.
+//! This production owner has no RF transport dependency. The test checks its zero-sized state, rejected activation, and unavailable observations. It does not execute a radio or establish behavior of the active driver.
 
 #[path = "../src/drivers/bk4829/vox_off.rs"]
 mod disabled;

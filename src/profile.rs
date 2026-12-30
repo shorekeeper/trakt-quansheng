@@ -1,51 +1,13 @@
 //! Checked tuning and transmit-route values without device access.
-//!
-//! Frequencies and offsets use integer hertz on a ten-hertz grid. RX admits
-//! 50 MHz through 629999990 Hz and 840 MHz through 1300 MHz inclusive.
-//! The gap from 630 MHz through 839999990 Hz is rejected.
-//! TX route resolution retains 136..174 MHz and 400..470 MHz. Band::of checks
-//! those TX bounds; Band::receive selects the admitted RX path. Neither
-//! operation grants policy, calibration, or resource-ownership permission.
-//!
-//! Receive paths divide at 280 MHz, following the board reference driver's
-//! PickRXFilterPathBasedOnFrequency. Their names denote board paths rather
-//! than formal spectrum allocations. Manual stepping clamps within a path;
-//! direct entry can select either. The other-path VFO position remains saved.
-//!
-//! RX limits follow the two intervals in the reference frequencies.c
-//! RX_freq_check, with the lower limit intentionally restricted to 50 MHz.
-//! This is tuning admission, not a measured sensitivity specification.
-//! The upper interval shares the UHF hardware path but has independent
-//! stepping and scan bounds, so no operation synthesizes a frequency in the gap.
-//!
-//! Tx describes intent, not live RF configuration. Simplex follows RX.
-//! Plus and Minus retain a positive offset up to 70 MHz as RX changes.
-//! An offset must resolve inside the RX band; an inadmissible result blocks
-//! transmission without deleting the saved offset. Split stores an explicit
-//! frequency in either admitted band. ReceiveOnly has no TX destination.
-//!
-//! Profile packing uses three explicit words:
-//!   Word 0: RX/10 low 26 bits in 0..25, narrow in 26, step in 27..28,
-//!           AM in 29, and RX/10 bit 26 in bit 30
-//!   Word 1: argument/10 in bits 0..25, TX mode in bits 26..28
-//!   Word 2: zero, with directional signaling handled by the enclosing codec
-//!
-//! Step indices 0..2 select 12500, 25000, and 100000 Hz. TX modes 0..4
-//! select Simplex, Plus, Minus, Split, and ReceiveOnly. Simplex and ReceiveOnly
-//! require a zero argument. Word 0 reserves bit 31; the route word reserves
-//! bits 29..31. Frequency bit 26 is stored separately so lower-range packed
-//! profiles retain identical bytes. Enclosing codecs reject this additional
-//! frequency bit under contracts that do not admit upper-range reception.
-//!
-//! Modulation and width are independent saved fields. FM, NFM, AM, and NAM
-//! are display names; NAM means the narrower AM preset, not a channel-spacing
-//! promise. Frequency entry does not automatically change modulation.
-//!
-//! Encode validates representation independently of effective TX resolution.
-//! Decode checks reserved bits, step, route, and RX-band admission directly.
-//! The tuning-only projection succeeds only for a valid simplex profile.
-//! Returning an effective frequency never grants TX policy, calibration,
-//! battery, carrier, or resource-ownership admission.
+//! Frequencies and offsets use integer hertz on a ten-hertz grid. RX admits 50 MHz through 629999990 Hz and 840 MHz through 1300 MHz inclusive. The gap from 630 MHz through 839999990 Hz is rejected. TX route resolution retains 136..174 MHz and 400..470 MHz. Band::of checks those TX bounds; Band::receive selects the admitted RX path. Neither operation grants policy, calibration, or resource-ownership permission.
+//! Receive paths divide at 280 MHz, following the board reference driver's PickRXFilterPathBasedOnFrequency. Their names denote board paths rather than formal spectrum allocations. Manual stepping clamps within a path; direct entry can select either. The other-path VFO position remains saved.
+//! RX limits follow the two intervals in the reference frequencies.c RX_freq_check, with the lower limit intentionally restricted to 50 MHz. This is tuning admission, not a measured sensitivity specification. The upper interval shares the UHF hardware path but has independent stepping and scan bounds, so no operation synthesizes a frequency in the gap.
+//! Tx describes intent, not live RF configuration. Simplex follows RX. Plus and Minus retain a positive offset up to 70 MHz as RX changes. An offset must resolve inside the RX band; an inadmissible result blocks transmission without deleting the saved offset. Split stores an explicit frequency in either admitted band. ReceiveOnly has no TX destination.
+//! Profile packing uses three explicit words: Word 0: RX/10 low 26 bits in 0..25, narrow in 26, step in 27..28, AM in 29, and RX/10 bit 26 in bit 30 Word 1: argument/10 in bits 0..25, TX mode in bits 26..28, tuning step extension in bits 29..31 Word 2: zero, with directional signaling handled by the enclosing codec
+//! The step code spans two words. Bits 0..1 occupy Word 0 bits 27..28; bits 2..4 occupy Word 1 bits 29..31. Codes 0..2 select 12500, 25000, and 100000 Hz. Code three and codes above twenty-four are invalid. The steps module owns the complete catalog and navigation order.
+//! TX modes 0..4 select Simplex, Plus, Minus, Split, and ReceiveOnly. Simplex and ReceiveOnly require a zero argument. A standalone Tx word reserves its high three bits. Profile decoding removes the checked step extension before passing the route representation to Tx::decode. Word 0 reserves bit 31 for its enclosing VFO codec. Frequency bit 26 remains separate from the lower twenty-six frequency bits.
+//! Modulation and width are independent saved fields. FM, NFM, AM, and NAM are display names; NAM means the narrower AM preset, not a channel-spacing promise. Frequency entry does not automatically change modulation.
+//! Encode validates representation independently of effective TX resolution. Decode checks reserved bits, step, route, and RX-band admission directly. The tuning-only projection succeeds only for a valid simplex profile. Returning an effective frequency never grants TX policy, calibration, battery, carrier, or resource-ownership admission.
 
 #[derive(Clone, Copy)]
 pub(crate) enum Band {
@@ -54,8 +16,7 @@ pub(crate) enum Band {
 }
 
 impl Band {
-    /// Runtime RX admission and board-path selection. Frequency writes
-    /// remain integer ten-hertz words in the established receiver sequence.
+    /// Runtime RX admission and board-path selection. Frequency writes remain integer ten-hertz words in the established receiver sequence.
     pub(crate) const fn receive(frequency: u32) -> Option<Self> {
         match receive_span(frequency) {
             1 => Some(Self::Vhf),
@@ -73,9 +34,7 @@ impl Band {
         }
     }
 
-    /// Exact frequency vocabulary of journal format 16 and wire schema 7.
-    /// Keeping this separate prevents an older format label from acquiring
-    /// extended RX meaning merely because its CRC was recalculated.
+    /// Exact frequency vocabulary of journal format 16 and wire schema 7. Keeping this separate prevents an older format label from acquiring extended RX meaning merely because its CRC was recalculated.
     pub(crate) const fn receive_v16(frequency: u32) -> Option<Self> {
         if frequency % 10 == 0
             && frequency >= 108_000_000 && frequency < 136_000_000
@@ -110,11 +69,7 @@ impl Band {
         assert!(step > 0 && step % 10 == 0);
 
         let (lower, upper) = receive_bounds(frequency);
-        let next = if up {
-            frequency.saturating_add(step)
-        } else {
-            frequency.saturating_sub(step)
-        };
+        let next = crate::steps::shift(frequency, step, up);
         if next < lower {
             lower
         } else if next > upper {
@@ -158,8 +113,7 @@ impl Band {
         }
     }
 
-    /// Clamp within the selected band. The caller supplies a current
-    /// frequency and positive step on the ten-hertz grid.
+    /// Clamp within the selected band. The caller supplies a current frequency and positive step on the ten-hertz grid.
     pub(crate) const fn shift(self, frequency: u32, step: u32, up: bool) -> u32 {
         assert!(frequency >= self.lower() && frequency <= self.upper());
         assert!(frequency % 10 == 0 && step > 0 && step % 10 == 0);
@@ -179,9 +133,7 @@ impl Band {
     }
 }
 
-/// Contiguous tuning intervals: zero is invalid, one uses the low path,
-/// two is the lower part of the high path, three is its upper RF interval.
-/// These numbers are comparison keys only and are not serialized.
+/// Contiguous tuning intervals: zero is invalid, one uses the low path, two is the lower part of the high path, three is its upper RF interval. These numbers are comparison keys only and are not serialized.
 pub(crate) const fn receive_span(frequency: u32) -> u8 {
     if frequency % 10 != 0 {
         return 0;
@@ -194,9 +146,7 @@ pub(crate) const fn receive_span(frequency: u32) -> u8 {
     }
 }
 
-/// The caller supplies an admitted receive frequency. Limits are inclusive
-/// ten-hertz points. Physical-path equality alone is insufficient because
-/// the high path contains two disjoint tuning intervals.
+/// The caller supplies an admitted receive frequency. Limits are inclusive ten-hertz points. Physical-path equality alone is insufficient because the high path contains two disjoint tuning intervals.
 pub(crate) const fn receive_bounds(frequency: u32) -> (u32, u32) {
     match receive_span(frequency) {
         1 => (Band::Vhf.rx_lower(), Band::Vhf.rx_upper()),
@@ -215,51 +165,45 @@ pub(crate) struct Tune {
 }
 
 impl Tune {
-    /// Encode the complete checked tuning word without constructing a route
-    /// or signaling word. This is shared by channel profiles and the journal.
-    /// Receive admission precedes step admission, matching Profile::encode.
+    /// Return the tuning word and the disjoint route-word extension. The second result contains no transmit mode or argument bits. Both journal packing and channel packing retain the complete pair.
     #[inline(never)]
-    pub(crate) const fn word(self) -> Result<u32, Error> {
+    pub(crate) const fn words(self) -> Result<[u32; 2], Error> {
         if Band::receive(self.frequency).is_none() {
             return Err(Error::Receive);
         }
 
-        let step = match self.step {
-            12_500 => 0,
-            25_000 => 1,
-            100_000 => 2,
-            _ => return Err(Error::Step),
-        };
+        let step = crate::steps::code(self.step);
+        if step == 3 {
+            return Err(Error::Step);
+        }
+
         let frequency = self.frequency / 10;
 
-        Ok((frequency & ARGUMENT_MASK)
-            | ((frequency & (1 << 26)) << 4)
-            | ((self.narrow as u32) << 26)
-            | (step << 27)
-            | ((self.am as u32) << 29))
+        Ok([
+            (frequency & ARGUMENT_MASK)
+                | ((frequency & (1 << 26)) << 4)
+                | ((self.narrow as u32) << 26)
+                | ((step & 3) << 27)
+                | ((self.am as u32) << 29),
+            (step & 28) << 27,
+        ])
     }
 
-    /// Decode field representation, not receive admission. Reserved bit 31
-    /// and the unknown step index are rejected before constructing the Tune.
-    /// The decoded frequency is on the ten-hertz grid but may be outside
-    /// the admitted RX intervals.
-    ///
-    /// Profile::decode checks RX after route representation to preserve its
-    /// error precedence. Journal unpacking checks RX as part of the complete
-    /// detached Snapshot before returning it. Neither caller may expose this
-    /// intermediate Tune as an admitted hardware request.
+    /// Decode field representation, not receive admission. Reserved bit 31 and the unknown step index are rejected before constructing the Tune. The decoded frequency is on the ten-hertz grid but may be outside the admitted RX intervals.
+    /// Profile::decode checks RX after route representation to preserve its error precedence. Journal unpacking checks RX as part of the complete detached Snapshot before returning it. Neither caller may expose this intermediate Tune as an admitted hardware request.
     #[inline(never)]
-    pub(crate) const fn decode_fields(word: u32) -> Result<Self, Error> {
+    pub(crate) const fn decode_fields(
+        word: u32, route: u32,
+    ) -> Result<Self, Error> {
         if word & 0x8000_0000 != 0 {
             return Err(Error::Reserved);
         }
 
-        let step = match (word >> 27) & 3 {
-            0 => 12_500,
-            1 => 25_000,
-            2 => 100_000,
-            _ => return Err(Error::Step),
-        };
+        let step = crate::steps::hz(crate::steps::unpack(word, route));
+
+        if step == 0 {
+            return Err(Error::Step);
+        }
 
         Ok(Self {
             frequency: ((word & ARGUMENT_MASK)
@@ -270,8 +214,7 @@ impl Tune {
         })
     }
 
-    /// Snapshot width word: bit zero is narrow, bit one is AM.
-    /// No additional Snapshot word or channel-slot byte is allocated.
+    /// Snapshot width word: bit zero is narrow, bit one is AM. No additional Snapshot word or channel-slot byte is allocated.
     pub(crate) const fn flags(self) -> u32 {
         self.narrow as u32 | ((self.am as u32) << 1)
     }
@@ -292,7 +235,7 @@ impl Tune {
 
     pub(crate) const fn valid(self) -> bool {
         Band::receive(self.frequency).is_some()
-            && matches!(self.step, 12_500 | 25_000 | 100_000)
+            && crate::steps::valid(self.step)
     }
 }
 
@@ -314,9 +257,7 @@ pub(crate) enum Error {
 }
 
 impl Tx {
-    /// Encode intent without requiring the current RX frequency to resolve
-    /// to an admitted TX frequency. The maximum offset equals the widest
-    /// supported band span; zero offset must be expressed as Simplex.
+    /// Encode intent without requiring the current RX frequency to resolve to an admitted TX frequency. The maximum offset equals the widest supported band span; zero offset must be expressed as Simplex.
     pub(crate) const fn word(self) -> Result<u32, Error> {
         let (mode, argument) = match self {
             Self::Simplex => (0, 0),
@@ -370,9 +311,7 @@ impl Tx {
         }
     }
 
-    /// Resolve one route without rounding, clamping, or wrapping.
-    /// Ok(None) explicitly means RX only. The caller must still check its
-    /// policy, calibrated profile, RF ownership, battery, and TX deadline.
+    /// Resolve one route without rounding, clamping, or wrapping. Ok(None) explicitly means RX only. The caller must still check its policy, calibrated profile, RF ownership, battery, and TX deadline.
     #[inline(never)]
     pub(crate) const fn frequency(self, receive: u32) -> Result<Option<u32>, Error> {
         if let Err(error) = self.word() {
@@ -432,8 +371,7 @@ const ARGUMENT_MASK: u32 = 0x03FF_FFFF;
 const RESERVED_MASK: u32 = 0xE000_0000;
 
 impl Profile {
-    /// Display resolution includes the modulation-level TX prohibition.
-    /// Stored route intent remains available for an explicit return to FM.
+    /// Display resolution includes the modulation-level TX prohibition. Stored route intent remains available for an explicit return to FM.
     pub(crate) const fn transmit_frequency(self) -> Result<Option<u32>, Error> {
         if self.tune.am { Ok(None) } else { self.transmit.frequency(self.tune.frequency) }
     }
@@ -444,8 +382,8 @@ impl Profile {
 
     #[inline(never)]
     pub(crate) const fn encode(self) -> Result<[u32; 3], Error> {
-        let tune = match self.tune.word() {
-            Ok(word) => word,
+        let tune = match self.tune.words() {
+            Ok(words) => words,
             Err(error) => return Err(error),
         };
 
@@ -454,32 +392,28 @@ impl Profile {
             Err(error) => return Err(error),
         };
 
-        Ok([tune, route, 0])
+        Ok([tune[0], route | tune[1], 0])
     }
 
     #[inline(never)]
     pub(crate) const fn decode(words: [u32; 3]) -> Result<Self, Error> {
-        if words[1] & RESERVED_MASK != 0 || words[2] != 0 {
+        if words[2] != 0 {
             return Err(Error::Reserved);
         }
 
-        let tune = match Tune::decode_fields(words[0]) {
+        let tune = match Tune::decode_fields(words[0], words[1]) {
             Ok(tune) => tune,
             Err(error) => return Err(error),
         };
-        let transmit = match Tx::decode(words[1]) {
+        let transmit = match Tx::decode(words[1] & crate::steps::ROUTE_MASK) {
             Ok(transmit) => transmit,
             Err(error) => return Err(error),
         };
 
         let profile = Self { tune, transmit };
 
-        // Reserved fields, the step encoding, and route representation
-        // were checked above. A decoded frequency is already on the
-        // ten-hertz grid. Only receive-band admission remains.
-        //
-        // Do not require the route to resolve here: an offset retained
-        // after manual RX tuning may be valid data but must block TX.
+        // Reserved fields, the step encoding, and route representation were checked above. A decoded frequency is already on the ten-hertz grid. Only receive-band admission remains.
+        // Do not require the route to resolve here: an offset retained after manual RX tuning may be valid data but must block TX.
         if Band::receive(profile.tune.frequency).is_none() {
             Err(Error::Receive)
         } else {
@@ -487,10 +421,12 @@ impl Profile {
         }
     }
 
-    /// Lossless projection into the existing v7 tuning representation.
-    /// A syntactically valid extended route is still not representable.
+    /// Lossless projection into the existing v7 tuning representation. A syntactically valid extended route is still not representable.
     pub(crate) const fn v7_tune(self) -> Option<Tune> {
-        if self.tune.valid() && !self.tune.am && Band::of(self.tune.frequency).is_some() && matches!(self.transmit, Tx::Simplex) {
+        if self.tune.valid() && crate::steps::legacy(self.tune.step)
+            && !self.tune.am && Band::of(self.tune.frequency).is_some()
+            && matches!(self.transmit, Tx::Simplex)
+        {
             Some(self.tune)
         } else {
             None
@@ -517,11 +453,13 @@ const _: () = {
                     narrow: flags & 1 != 0,
                     am: flags & 2 != 0,
                 };
-                let word = match tune.word() {
-                    Ok(word) => word,
+                let packed = match tune.words() {
+                    Ok(words) => words,
                     Err(_) => panic!("checked tune word rejected"),
                 };
-                let decoded = match Tune::decode_fields(word) {
+                let word = packed[0];
+                assert!(packed[1] == 0);
+                let decoded = match Tune::decode_fields(word, packed[1]) {
                     Ok(value) => value,
                     Err(_) => panic!("tune field decoding failed"),
                 };
@@ -545,7 +483,7 @@ const _: () = {
     }
 
     // Field decoding cannot by itself admit a receive frequency.
-    let zero = match Tune::decode_fields(0) {
+    let zero = match Tune::decode_fields(0, 0) {
         Ok(value) => value,
         Err(_) => panic!("zero has valid field representation"),
     };
@@ -553,16 +491,16 @@ const _: () = {
     assert!(matches!(Profile::decode([0, 0, 0]), Err(Error::Receive)));
 
     assert!(matches!(
-        Tune::decode_fields(1 << 31), Err(Error::Reserved),
+        Tune::decode_fields(1 << 31, 0), Err(Error::Reserved),
     ));
     assert!(matches!(
-        Tune::decode_fields(3 << 27), Err(Error::Step),
+        Tune::decode_fields(3 << 27, 0), Err(Error::Step),
     ));
 
-    // Complete-profile errors retain their established precedence.
+    // An unassigned extension cannot become an arbitrary tuning increment.
     assert!(matches!(
-        Profile::decode([3 << 27, 1 << 31, 0]),
-        Err(Error::Reserved),
+        Profile::decode([3 << 27, 7 << 29, 0]),
+        Err(Error::Step),
     ));
     assert!(matches!(
         Profile::decode([3 << 27, 5 << 26, 0]),
@@ -578,6 +516,62 @@ const _: () = {
         transmit: Tx::Plus(0),
     };
     assert!(matches!(malformed.encode(), Err(Error::Receive)));
+};
+
+const _: () = {
+    let routes = [
+        Tx::Simplex, Tx::Plus(600_000), Tx::Minus(600_000),
+        Tx::Split(433_500_000), Tx::ReceiveOnly,
+    ];
+
+    let mut index = 0;
+    while index < crate::steps::COUNT {
+        let step = crate::steps::at(index);
+        let mut route = 0;
+
+        while route < routes.len() {
+            let profile = Profile {
+                tune: Tune {
+                    frequency: 446_006_250,
+                    step,
+                    narrow: true,
+                    am: false,
+                },
+                transmit: routes[route],
+            };
+
+            roundtrip(profile);
+
+            let words = checked_words(profile);
+            let standalone = match routes[route].word() {
+                Ok(word) => word,
+                Err(_) => panic!("invalid fixture route"),
+            };
+
+            assert!(words[1] & crate::steps::ROUTE_MASK == standalone);
+            assert!(crate::steps::unpack(words[0], words[1])
+                == crate::steps::code(step));
+
+            if route == 0 {
+                assert!(profile.v7_tune().is_some()
+                    == crate::steps::legacy(step));
+            }
+
+            route += 1;
+        }
+
+        index += 1;
+    }
+
+    let mut invalid = 25;
+    while invalid < 32 {
+        let first = 14_550_000 | ((invalid & 3) << 27);
+        let second = (invalid & 28) << 27;
+        assert!(matches!(
+            Profile::decode([first, second, 0]), Err(Error::Step),
+        ));
+        invalid += 1;
+    }
 };
 
 const fn checked_words(profile: Profile) -> [u32; 3] {
@@ -636,8 +630,7 @@ const _: () = {
     words[2] = 1;
     assert!(matches!(Profile::decode(words), Err(Error::Reserved)));
 
-    // An offset can remain representable while its effective TX frequency
-    // lies outside the current RX band. Decoding must preserve that intent.
+    // An offset can remain representable while its effective TX frequency lies outside the current RX band. Decoding must preserve that intent.
     let blocked = Profile {
         tune: Tune { frequency: 174_000_000, ..tune },
         transmit: Tx::Plus(600_000),
@@ -733,7 +726,10 @@ const _: () = {
         }
         corrupted = valid;
         corrupted[1] |= 1 << bit;
-        assert!(matches!(Profile::decode(corrupted), Err(Error::Reserved)));
+
+        // Standalone route representation reserves all three high bits. Within Profile they instead select checked tuning extensions.
+        assert!(matches!(Tx::decode(corrupted[1]), Err(Error::Reserved)));
+        assert!(Profile::decode(corrupted).is_ok());
         bit += 1;
     }
 

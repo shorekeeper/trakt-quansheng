@@ -1,10 +1,7 @@
 #![deny(warnings)]
 
 //! Host execution of the production messenger codec.
-//!
-//! rustc selects its installed Windows host target explicitly. This harness
-//! uses the standard Rust test support, no Cargo dependency, and no device I/O.
-//! The firmware module is compiled from its actual source path.
+//! rustc selects its installed Windows host target explicitly. This harness uses the standard Rust test support, no Cargo dependency, and no device I/O. The firmware module is compiled from its actual source path.
 
 #[path = "../src/messenger/mod.rs"]
 mod messenger;

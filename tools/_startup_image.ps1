@@ -4,7 +4,7 @@
 function Assert-TraktStartupImage {
     param(
         [object]$Elf,
-        [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw', 'cw-debug')][string]$Variant = 'full'
+        [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw-id', 'cw-local', 'cw', 'cw-debug')][string]$Variant = 'full'
     )
 
     $optional = @(Get-TraktOptionalDiagnosticRecords)
@@ -208,7 +208,7 @@ function Assert-TraktStartupImage {
 
 function New-TraktStartupFixture {
     param(
-        [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw', 'cw-debug')]
+        [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw-id', 'cw-local', 'cw', 'cw-debug')]
         [string]$Variant = 'full'
     )
 

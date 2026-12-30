@@ -1,11 +1,7 @@
 #![deny(warnings)]
 
 //! Host register tests for the production CW receive-window owner.
-//!
-//! The model checks exact destinations, gain-nibble preservation, fade
-//! cadence, preparation deadlines, cancellation, and readback errors.
-//! It models neither analog AF bias nor PLL recovery, PA voltage, acoustic
-//! clicks, or radiated RF. Mark edges remain with the real transmitter.
+//! The model checks exact destinations, gain-nibble preservation, fade cadence, preparation deadlines, cancellation, and readback errors. It models neither analog AF bias nor PLL recovery, PA voltage, acoustic clicks, or radiated RF. Mark edges remain with the real transmitter.
 
 use std::cell::RefCell;
 
@@ -283,13 +279,22 @@ fn rx_settling_can_be_interrupted_before_receive_af_admission() {
     let rx = enter_rx(&mut owner, 10);
     assert_eq!(rx[1], 0x9048);
     let rx = pump(&mut owner, 15, true, rx);
-    let tx = pump(&mut owner, 16, true, rx);
+    let mut tx = pump(&mut owner, 16, true, rx);
     assert_eq!(tx, TX);
     assert_eq!(read(0x47), 0x6242);
     assert!(!owner.tx_ready());
-    let tx = pump(&mut owner, 26, true, tx);
+
+    // Foreground must service the rising gain steps during the original ten-tick TX wait. A single late call cannot complete the whole fade.
+    for now in 17..=25 {
+        tx = pump(&mut owner, now, true, tx);
+        assert_eq!(tx, TX);
+        assert!(!owner.tx_ready());
+    }
+    assert_eq!(read(0x48), GAIN);
+    tx = pump(&mut owner, 26, true, tx);
     assert_eq!(tx, TX);
     assert!(owner.tx_ready());
+    owner.check(tx).unwrap();
 }
 
 #[test]
@@ -541,8 +546,19 @@ fn calibration_bit_and_audio_deadlines_cross_counter_wrap() {
     }
     assert_eq!(controls, TX);
     assert!(!owner.tx_ready());
-    assert_eq!(pump(&mut owner, 7, true, controls), TX);
-    assert!(!owner.tx_ready());
-    pump(&mut owner, 8, true, controls);
+
+    // TX programming completed at start + 4. Service every following tick through wrap, retaining the complete ten-tick relock/audio deadline independently of the earlier completed gain restoration.
+    for delta in 5..=13 {
+        controls = pump(
+            &mut owner, start.wrapping_add(delta), true, controls,
+        );
+        assert_eq!(controls, TX);
+        assert!(!owner.tx_ready());
+    }
+    assert_eq!(read(0x48), GAIN);
+    assert_eq!(start.wrapping_add(14), 8);
+    controls = pump(&mut owner, 8, true, controls);
+    assert_eq!(controls, TX);
     assert!(owner.tx_ready());
+    owner.check(controls).unwrap();
 }

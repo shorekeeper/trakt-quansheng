@@ -28,7 +28,9 @@ function Get-TraktBuildFingerprint {
         'Cargo.toml', 'Cargo.lock', 'version.json', '.cargo/config.toml',
         'tools/_layout.ps1', 'tools/_elf.ps1',
         'tools/_build.ps1', 'tools/_startup_image.ps1',
-        'tools/_variants.ps1', 'tools/_version.ps1', 'tools/_build_ui.ps1'
+        'tools/_variants.ps1', 'tools/_version.ps1', 'tools/_build_ui.ps1',
+        'tools/_overlay.ps1', 'tools/_overlay_pack.ps1',
+        'tools/_editor_install.ps1'
     )) {
         $paths.Add((Join-Path $global:TraktRoot $name))
     }
@@ -285,7 +287,7 @@ function Invoke-TraktBuild {
     param(
         [ValidateSet('dev', 'release')][string]$Profile = 'dev',
         [switch]$CheckOnly,
-        [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw', 'cw-debug')][string]$Variant = 'full',
+        [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw-id', 'cw-local', 'cw', 'cw-debug')][string]$Variant = 'full',
         [switch]$Brief
     )
 
@@ -434,7 +436,7 @@ function Invoke-TraktBuild {
 function Invoke-TraktInspect {
     param(
         [ValidateSet('dev', 'release')][string]$Profile = 'release',
-        [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw', 'cw-debug')][string]$Variant = 'full'
+        [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw-id', 'cw-local', 'cw', 'cw-debug')][string]$Variant = 'full'
     )
 
     try {

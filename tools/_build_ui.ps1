@@ -4,17 +4,55 @@
 
 $global:TraktBuildUi = $null
 
-function Get-TraktFirmwareUiSteps {
+# Development checks validate target sources without requiring a linked
+# image. Release builds retain all physical layout and export checks.
+# Explicit selection always requests the release image as well.
+function Get-TraktFirmwarePlan {
     param([string]$Variant)
 
-    $names = if ($Variant -ceq 'all') {
+    $matrix = $Variant -ceq 'all'
+
+    $names = if ($matrix) {
         @(Get-TraktVariantNames)
     } else {
         @((Get-TraktVariant $Variant).Name)
     }
 
-    # One reservation, then five stages for each dev/release build.
-    return 1 + $names.Count * 10
+    foreach ($name in $names) {
+        # Optional diagnostic and experimental compositions retain target
+        # source checks. Explicit selection still requires a complete link,
+        # physical memory validation and normal artifact verification.
+        $checkOnly = $matrix -and $name -cin 'fsk-debug','cw-debug','cw-id'
+
+        [pscustomobject]@{
+            Variant = $name
+            Profile = 'dev'
+            CheckOnly = $true
+            Stages = 3
+        }
+
+        if (-not $checkOnly) {
+            [pscustomobject]@{
+                Variant = $name
+                Profile = 'release'
+                CheckOnly = $false
+                Stages = 5
+            }
+        }
+    }
+}
+
+function Get-TraktFirmwareUiSteps {
+    param([string]$Variant)
+
+    # A single identity reservation covers the complete selected plan.
+    $steps = 1
+
+    foreach ($entry in Get-TraktFirmwarePlan $Variant) {
+        $steps += $entry.Stages
+    }
+
+    return $steps
 }
 
 function Get-TraktBuildStepStatus {
@@ -460,9 +498,20 @@ function Invoke-TraktBuildUiTests {
                 (Get-TraktBuildStepStatus PASS 0) -ceq 'PASS'
         }
         'UI plan follows named matrix' = {
-            (Get-TraktFirmwareUiSteps all) -eq
-                (1 + 10 * @(Get-TraktVariantNames).Count) -and
-                (Get-TraktFirmwareUiSteps full) -eq 11
+            $names = @(Get-TraktVariantNames)
+            $linked = @($names | Where-Object {
+                $_ -cnotin 'fsk-debug','cw-debug','cw-id'
+            })
+
+            $expected = 1 + 3 * $names.Count + 5 * $linked.Count
+
+            (Get-TraktFirmwareUiSteps all) -eq $expected -and
+                (Get-TraktFirmwareUiSteps full) -eq 9 -and
+                (Get-TraktFirmwareUiSteps cw-local) -eq 9 -and
+                (Get-TraktFirmwareUiSteps fsk) -eq 9 -and
+                (Get-TraktFirmwareUiSteps fsk-debug) -eq 9 -and
+                (Get-TraktFirmwareUiSteps cw-debug) -eq 9 -and
+                (Get-TraktFirmwareUiSteps cw-id) -eq 9
         }
         'UI activity cannot alter completed stage count' = {
             for ($done = 0; $done -le 9; $done++) {

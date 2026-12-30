@@ -31,6 +31,8 @@ foreach ($name in @(
     '_mux_layout.ps1', '_theme.ps1', '_layout.ps1', '_elf.ps1',
     '_variants.ps1', '_build_ui.ps1', '_build.ps1', '_startup_image.ps1', '_calibration.ps1',
     '_version.ps1', '_shot.ps1', '_channels.ps1', '_cw.ps1', '_size.ps1',
+    '_editor_probe.ps1', '_flash_read.ps1', '_overlay.ps1',
+    '_overlay_pack.ps1', '_editor_install.ps1',
     '_link.ps1', '_vox.ps1', '_actions.ps1'
 )) {
     . (Join-Path $traktToolPath $name)

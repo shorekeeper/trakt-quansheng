@@ -1,28 +1,19 @@
 //! BK4829 inhibition over the board's three-wire interface.
-//!
-//! PF9 selects the chip; PB8 clocks MSB-first data on PB9. Reads release
-//! PB9 after the address and sample each returned bit before raising SCK.
-//! Every transaction has a fixed number of edges and no acknowledgement wait.
-//!
-//! The delay contains 64 NOP instructions. It is not a calibrated timer;
-//! it provides conservative edge spacing within the admitted MCU clock range.
-//! Interrupts are masked for one transaction, not for the complete check.
-//!
-//! Register 30 disables the RF links, register 36 disables PA control,
-//! and register 33 parks the RF-controlled board outputs. Readback checks
-//! register retention, not actual PA voltage or absence of RF emission.
-//!
-//! Complete readback checkpoints use shared non-inlined call boundaries.
-//! Their expected-state validation, register order, and mismatch handling
-//! remain inside those functions. A call boundary adds no interrupt mask
-//! around the complete check: individual transactions retain their own
-//! masks. These boundaries limit duplicated machine code, not execution
-//! time, stack usage, or the hardware's transition interval.
+//! PF9 selects the chip; PB8 clocks MSB-first data on PB9. Reads release PB9 after the address and sample each returned bit before raising SCK. Every transaction has a fixed number of edges and no acknowledgement wait.
+//! The delay contains 64 NOP instructions. It is not a calibrated timer; it provides conservative edge spacing within the admitted MCU clock range. Interrupts are masked for one transaction, not for the complete check.
+//! Register 30 disables the RF links, register 36 disables PA control, and register 33 parks the RF-controlled board outputs. Readback checks register retention, not actual PA voltage or absence of RF emission.
+//! Complete readback checkpoints use shared non-inlined call boundaries. Their expected-state validation, register order, and mismatch handling remain inside those functions. A call boundary adds no interrupt mask around the complete check: individual transactions retain their own masks. These boundaries limit duplicated machine code, not execution time, stack usage, or the hardware's transition interval.
 
 pub(crate) mod receive;
 pub(crate) mod transmit;
 pub(crate) mod sound;
 pub(crate) mod meter;
+
+#[cfg(feature = "ptt-id")]
+mod identification;
+
+#[cfg(all(feature = "ptt-id", feature = "fsk"))]
+compile_error!("Identification and messenger require exclusive FIFO ownership.");
 #[cfg(not(feature = "cw"))]
 pub(crate) mod vox;
 #[cfg(feature = "cw")]
@@ -148,10 +139,7 @@ const fn mismatch(values: [u16; 5]) -> Option<u32> {
 }
 
 /// Reestablishes the transport pins and issues only disabling writes.
-///
-/// the caller owns PF9, PB8, and PB9. This can run from the common
-/// trap after a foreground transaction was interrupted. It does not read
-/// static state, wait for a timer, or assume the previous wire phase.
+/// the caller owns PF9, PB8, and PB9. This can run from the common trap after a foreground transaction was interrupted. It does not read static state, wait for a timer, or assume the previous wire phase.
 pub(crate) unsafe fn inhibit() {
     unsafe {
         mcu::enable_gpio();
@@ -171,10 +159,7 @@ pub(crate) unsafe fn inhibit() {
     write(0x50, 0xBB18);
 }
 
-/// Leave digital control available with RF links and PA disabled. Nonzero
-/// readback fields reject a stuck-low bus that could pass zero-only checks.
-/// The caller exclusively owns the RF transport, and the external audio
-/// amplifier must be off before this sequence runs.
+/// Leave digital control available with RF links and PA disabled. Nonzero readback fields reject a stuck-low bus that could pass zero-only checks. The caller exclusively owns the RF transport, and the external audio amplifier must be off before this sequence runs.
 pub(crate) unsafe fn initialize() -> Result<[u16; 5], u32> {
     unsafe { inhibit() };
     write(0x37, 0x9D1F);
@@ -192,9 +177,7 @@ pub(crate) unsafe fn initialize() -> Result<[u16; 5], u32> {
     verify()
 }
 
-/// Checks the inhibited register set without rewriting it. Failure is
-/// reported to the caller; it is not concealed by a corrective retry.
-///
+/// Checks the inhibited register set without rewriting it. Failure is reported to the caller; it is not concealed by a corrective retry.
 /// The caller must retain exclusive ownership established by initialize.
 #[inline(never)]
 pub(crate) fn verify() -> Result<[u16; 5], u32> {
@@ -208,24 +191,18 @@ pub(crate) fn verify() -> Result<[u16; 5], u32> {
     }
 }
 
-/// Register 33: RX enable is bit six, VHF LNA bit two, UHF LNA bit three.
-/// Both LNA paths, PA enable, and the red LED are excluded.
+/// Register 33: RX enable is bit six, VHF LNA bit two, UHF LNA bit three. Both LNA paths, PA enable, and the red LED are excluded.
 pub(super) const fn rx_gpio_allowed(value: u16) -> bool {
     matches!(value, 0x9000 | 0x9044 | 0x9048)
 }
 
-/// CW alone admits baseband AF selector five. This helper does not admit
-/// another RF state: PA, MIC ADC, TX DSP, and PA GPIO restrictions remain
-/// in verify_no_tx. The receiver checks the selected AF against its own
-/// frozen CW request, so a voice receiver cannot silently inherit it.
+/// CW alone admits baseband AF selector five. This helper does not admit another RF state: PA, MIC ADC, TX DSP, and PA GPIO restrictions remain in verify_no_tx. The receiver checks the selected AF against its own frozen CW request, so a voice receiver cannot silently inherit it.
 pub(super) const fn rx_af_allowed(value: u16) -> bool {
     matches!(value, 0x6042 | 0x6142)
         || (cfg!(feature = "cw") && value == 0x6542)
 }
 
-/// Checks a TX owner's exact control snapshot. The expected state is also
-/// validated, so an arbitrary PA or simultaneous RX/TX state cannot be
-/// admitted merely by supplying matching expected values.
+/// Checks a TX owner's exact control snapshot. The expected state is also validated, so an arbitrary PA or simultaneous RX/TX state cannot be admitted merely by supplying matching expected values.
 #[inline(never)]
 pub(crate) fn verify_transmit(expected: [u16; 5]) -> Result<[u16; 5], u32> {
     let gpio = expected[1];
@@ -237,9 +214,7 @@ pub(crate) fn verify_transmit(expected: [u16; 5]) -> Result<[u16; 5], u32> {
         || (gpio == 0x9025 && low == 0x88 && bias > 0 && bias < 255)
         || (gpio == 0x9029 && low == 0xA2 && bias > 0 && bias < 255);
 
-    // CW space retains its synthesizer and TX DSP but removes internal
-    // PA gain. Only the fully parked external PA tuple is admitted with
-    // that link value. Ordinary voice and local-audio tuples are unchanged.
+    // CW space retains its synthesizer and TX DSP but removes internal PA gain. Only the fully parked external PA tuple is admitted with that link value. Ordinary voice and local-audio tuples are unchanged.
     let cw_space = cfg!(feature = "cw")
         && matches!(expected[0], 0xC1F2 | 0xC3F2);
     let cw_audio = cfg!(feature = "cw")
@@ -269,10 +244,7 @@ pub(crate) fn verify_transmit(expected: [u16; 5]) -> Result<[u16; 5], u32> {
     Ok(actual)
 }
 
-/// Check one exact CW RX destination during a transmitter-owned receive window.
-/// This is not an additional TX tuple admitted by verify_transmit. Only RX
-/// links, one LNA, stopped PA controls, and muted or CW-baseband AF are allowed.
-/// The session owner separately checks frequency and passive configuration.
+/// Check one exact CW RX destination during a transmitter-owned receive window. This is not an additional TX tuple admitted by verify_transmit. Only RX links, one LNA, stopped PA controls, and muted or CW-baseband AF are allowed. The session owner separately checks frequency and passive configuration.
 #[cfg(feature = "cw")]
 #[inline(never)]
 pub(crate) fn verify_cw_receive(expected: [u16; 5]) -> Result<[u16; 5], u32> {
@@ -294,9 +266,7 @@ pub(crate) fn verify_cw_receive(expected: [u16; 5]) -> Result<[u16; 5], u32> {
     Ok(actual)
 }
 
-/// Checks the control states admitted by the receive diagnostic.
-/// VCO calibration bit 15 may clear without changing the RX links.
-/// No PA gain, microphone ADC, TX DSP, PA-enable GPIO, or red LED is admitted.
+/// Checks the control states admitted by the receive diagnostic. VCO calibration bit 15 may clear without changing the RX links. No PA gain, microphone ADC, TX DSP, PA-enable GPIO, or red LED is admitted.
 #[inline(never)]
 pub(crate) fn verify_no_tx() -> Result<[u16; 5], u32> {
     let mut values = [0u16; 5];

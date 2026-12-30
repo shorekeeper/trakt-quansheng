@@ -1,8 +1,5 @@
 //! Host register checks for the production microphone processing owner.
-//!
-//! This model checks masks, coefficient selection, readback, and restoration.
-//! It does not model analog clipping, gain dynamics, compressor acoustics,
-//! microphone input impedance, or modulation deviation.
+//! This model checks masks, coefficient selection, readback, and restoration. It does not model analog clipping, gain dynamics, compressor acoustics, microphone input impedance, or modulation deviation.
 
 use std::cell::RefCell;
 

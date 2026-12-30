@@ -1,12 +1,6 @@
 //! Battery voltage estimate from the checked factory calibration.
-//!
-//! Calibration entry three is the reference ADC code for 7.60 V.
-//! Conversion uses rounded integer millivolts with no fallback coefficient.
-//! All six entries must be nonzero, within the ADC range, and increasing.
-//!
-//! This is a scale conversion, not an independent voltage measurement.
-//! It does not infer chemistry, remaining capacity, or charging state.
-//! TX admission continues to use its existing raw ADC limits.
+//! Calibration entry three is the reference ADC code for 7.60 V. Conversion uses rounded integer millivolts with no fallback coefficient. All six entries must be nonzero, within the ADC range, and increasing.
+//! This is a scale conversion, not an independent voltage measurement. It does not infer chemistry, remaining capacity, or charging state. TX admission continues to use its existing raw ADC limits.
 
 use crate::storage::calibration::Summary;
 

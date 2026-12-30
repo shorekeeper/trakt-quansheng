@@ -1,32 +1,9 @@
 //! SlopeCast settings and shifted-frequency resolution without device access.
-//!
-//! SlopeCast emits FM on one side of the nominal AM receive frequency.
-//! It relies on the receiving equipment's frequency-selective amplitude
-//! response; it does not synthesize an AM envelope or guarantee compatibility.
-//! LOWER and UPPER select RF offset direction, not an electrical phase.
-//!
-//! Settings are global and retained in all firmware compositions. Only a
-//! build with fam and an explicitly enabled setting may resolve AM to TX.
-//! Default is disabled, lower side, 5.0 kHz, wide FM TX. AM RX width remains
-//! independent. No field represents measured deviation or RF power.
-//!
-//! Delta uses 100 Hz units, from 1 through 500. Packed settings use enable
-//! in bit zero, upper side in bit one, narrow TX in bit two, and delta code
-//! in bits 3..11. Delta code zero means the default 50 units; code 50 is
-//! reserved to prevent a second encoding of the same setting. Other codes
-//! 1..500 retain their numeric unit value. Higher bits are rejected.
-//!
-//! Snapshot word 111 stores this twelve-bit settings word above its existing
-//! DW bit. Thus a historical zero extension restores disabled defaults.
-//! Encoding is independent of fam so changing composition cannot erase saved
-//! settings. Persistent encoding alone never grants runtime TX admission.
-//!
-//! Only AM simplex profiles use the shift. RX-only remains disabled; offsets
-//! and split are rejected instead of silently stacking or replacing routes.
-//! Both nominal and shifted frequencies must lie in the same existing TX
-//! hardware band. Higher-level policy checks both with the chosen FM margin.
-//! Calibration uses the actual shifted frequency. These helpers cannot
-//! authorize PA, bypass carrier admission, or change any saved profile.
+//! SlopeCast emits FM on one side of the nominal AM receive frequency. It relies on the receiving equipment's frequency-selective amplitude response; it does not synthesize an AM envelope or guarantee compatibility. LOWER and UPPER select RF offset direction, not an electrical phase.
+//! Settings are global and retained in all firmware compositions. Only a build with fam and an explicitly enabled setting may resolve AM to TX. Default is disabled, lower side, 5.0 kHz, wide FM TX. AM RX width remains independent. No field represents measured deviation or RF power.
+//! Delta uses 100 Hz units, from 1 through 500. Packed settings use enable in bit zero, upper side in bit one, narrow TX in bit two, and delta code in bits 3..11. Delta code zero means the default 50 units; code 50 is reserved to prevent a second encoding of the same setting. Other codes 1..500 retain their numeric unit value. Higher bits are rejected.
+//! Snapshot word 111 stores this twelve-bit settings word above its existing DW bit. Thus a historical zero extension restores disabled defaults. Encoding is independent of fam so changing composition cannot erase saved settings. Persistent encoding alone never grants runtime TX admission.
+//! Only AM simplex profiles use the shift. RX-only remains disabled; offsets and split are rejected instead of silently stacking or replacing routes. Both nominal and shifted frequencies must lie in the same existing TX hardware band. Higher-level policy checks both with the chosen FM margin. Calibration uses the actual shifted frequency. These helpers cannot authorize PA, bypass carrier admission, or change any saved profile.
 
 use crate::profile::{Band, Profile, Tx};
 
@@ -73,9 +50,7 @@ impl Settings {
         })
     }
 
-    /// Resolve only the RF shift. The selected route and complete profile
-    /// are checked by resolve. The transmitter independently recomputes this
-    /// shift before accepting the supplied actual transmit frequency.
+    /// Resolve only the RF shift. The selected route and complete profile are checked by resolve. The transmitter independently recomputes this shift before accepting the supplied actual transmit frequency.
     pub(crate) const fn frequency(self, nominal: u32) -> Result<u32, u32> {
         if !cfg!(feature = "fam") || !self.enabled {
             return Err(0x700F);
@@ -104,9 +79,7 @@ impl Settings {
     }
 }
 
-/// Ordinary FM retains its original route semantics. AM remains refused
-/// outside fam or with SlopeCast disabled, regardless of its stored route.
-/// Resolution never mutates the tune, signaling, or RX/TX route.
+/// Ordinary FM retains its original route semantics. AM remains refused outside fam or with SlopeCast disabled, regardless of its stored route. Resolution never mutates the tune, signaling, or RX/TX route.
 #[inline(never)]
 pub(crate) const fn resolve(profile: Profile, settings: Settings) -> Result<u32, u32> {
     if profile.tune.am {
@@ -127,8 +100,7 @@ pub(crate) const fn resolve(profile: Profile, settings: Settings) -> Result<u32,
     }
 }
 
-/// Four ASCII cells in kHz with one decimal place, including leading zero.
-/// The value is still a frequency shift, not a measured deviation.
+/// Four ASCII cells in kHz with one decimal place, including leading zero. The value is still a frequency shift, not a measured deviation.
 pub(crate) const fn khz(units: u16) -> [u8; 4] {
     assert!(units >= 1 && units <= 500);
     [

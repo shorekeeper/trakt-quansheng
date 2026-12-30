@@ -1,26 +1,9 @@
 //! Single-profile Home with independently assigned ordinary rows.
-//!
-//! A selected CW VFO outside frequency entry delegates to home_cw. That
-//! screen has fixed Morse, decoded-line, and settings regions. Ordinary
-//! presentation choices remain unchanged on modulation transitions.
-//!
-//! Identity occupies pixels 0..7, the secondary label 10..15, and the
-//! primary field 18..33. Three six-pixel data rows start at 36, 43, and 50.
-//! The warning footer remains at 58 and cannot be reassigned. Rows keep
-//! their positions when hidden or when reception changes.
-//!
-//! Auto 1/2/3 select TX/detail/meter for ordinary reception and RX text,
-//! TX text, and key status for CW. Explicit choices may duplicate, reorder,
-//! or hide rows. Detail and meter Auto rows follow their saved preferences.
-//! Layout changes framing only; no saved presentation field configures RF.
-//!
-//! Large frequencies use the shared native digit renderer. Channel names
-//! retain Large cell geometry. Identity, rows, and the footer use the fixed
-//! Small font. Drawing owns neither another framebuffer nor widget state.
-//!
-//! Carrier, speaker audio, and CW key state have separate labels. Battery
-//! is a factory-calibration estimate; RSSI is an uncalibrated raw indicator.
-//! Rendering performs no RF access and changes no input admission.
+//! A selected CW VFO outside frequency entry delegates to home_cw. That screen has fixed Morse, decoded-line, and settings regions. Ordinary presentation choices remain unchanged on modulation transitions.
+//! Identity occupies pixels 0..7, the secondary label 10..15, and the primary field 18..33. Three six-pixel data rows start at 36, 43, and 50. The warning footer remains at 58 and cannot be reassigned. Rows keep their positions when hidden or when reception changes.
+//! Auto 1/2/3 select TX/detail/meter for ordinary reception and RX text, TX text, and key status for CW. Explicit choices may duplicate, reorder, or hide rows. Detail and meter Auto rows follow their saved preferences. Layout changes framing only; no saved presentation field configures RF.
+//! Large frequencies use the shared native digit renderer. Channel names retain Large cell geometry. Identity, rows, and the footer use the fixed Small font. Drawing owns neither another framebuffer nor widget state.
+//! Carrier, speaker audio, and CW key state have separate labels. Battery is a factory-calibration estimate. Raw RSSI and the estimated S-meter share one cached observation. Neither scale changes receiver admission. The secondary row identifies exact frequency-grid centers independently of the active memory slot and its optional user-supplied name. The grid field occupies x=64..83, before the right-aligned operational status. Rendering performs no RF access and changes no input admission.
 
 use super::operation::{Bank, Mode, Operation};
 use crate::drivers::{
@@ -51,6 +34,8 @@ pub(super) struct CwView<'a> {
     pub(super) qsk: bool,
     pub(super) qualified: bool,
     pub(super) contacts: Option<(bool, bool)>,
+    /// None hides the meter. Zero identifies the selected AUTO gain. Nonzero choices cannot use the automatic-gain reference offsets.
+    pub(super) meter_gain: Option<u8>,
 }
 
 pub(super) const fn row_name(value: u8) -> &'static [u8] {
@@ -95,13 +80,9 @@ const fn row_kind(
     }
 }
 
+/// The stored increment is expressed in hertz. Display labels come from the same catalog as the detached menu and channel editor.
 const fn step_name(step: u32) -> &'static [u8] {
-    match step {
-        100 => b"100HZ",
-        12_500 => b"12.5K",
-        25_000 => b"25K",
-        _ => b"100K",
-    }
+    crate::steps::name(step)
 }
 
 fn meter(frame: &mut Frame, y: i16, signal: u32, selection: u8) {
@@ -208,11 +189,11 @@ pub(super) fn render(
 
     if let Some(preview) = operation.preview() {
         frame.text_size(2, 10, b"ENTER RX FREQUENCY", Size::Small);
-        frame.text_size(10, 18, &preview, Size::Large);
+        frame.text_size(4, 18, &preview, Size::Large);
         frame.text_size(2, 38, if operation.entry_refused() {
             operation.notice()
         } else {
-            b"6/7 KHZ DIGITS / AUTO APPLY"
+            b"10HZ / MENU ACCEPT / AUTO FULL"
         }, Size::Small);
         frame.text_size(2, 49, b"F DELETE / EMPTY F: LENGTH", Size::Small);
     } else if let Some(value) = tune {
@@ -231,12 +212,44 @@ pub(super) fn render(
                 None if value.frequency < 280_000_000 => b"LOW RX PATH",
                 None => b"HIGH RX PATH",
             };
-            frame.text_size(2, 10, label, Size::Small);
+
+            // At an overlapping LPD center the left field can identify the amateur channel without replacing a saved memory name.
+            let secondary = if channel.is_none()
+                && super::grid::lpd(value.frequency).is_some()
+            {
+                super::grid::amateur(value.frequency)
+            } else {
+                None
+            };
+
+            if let Some(amateur) = secondary {
+                frame.text_size(2, 10, &amateur, Size::Small);
+            } else {
+                frame.text_size(2, 10, label, Size::Small);
+            }
             widgets::frequency(
                 frame,
                 if value.frequency >= 1_000_000_000 { 4 } else { 10 },
                 18, value.frequency, Size::Large,
             );
+        }
+
+        #[cfg(feature = "ptt-id")]
+        if receiver.last_id != 0 && matched && request.enabled
+            && !transmitter.active && !cw_mode
+            && receiver.error == 0
+            && matches!(receiver.phase, Phase::Receive)
+        {
+            // The transient identification field replaces only the secondary caption. The primary frequency, grid and warning footer remain unchanged. Retuning clears the observation.
+            frame.fill(2, 10, 60, 6, false);
+            frame.text_size(2, 10, b"TID", Size::Small);
+            widgets::number(
+                frame, 18, 10, receiver.last_id as u32, Size::Small,
+            );
+        }
+
+        if let Some(label) = super::grid::label(value.frequency) {
+            frame.text_size(64, 10, &label, Size::Small);
         }
 
         let status: &[u8] = if transmitter.active && cw_mode {
@@ -270,7 +283,11 @@ pub(super) fn render(
                     widgets::number(frame, 18, y, operation.squelch as u32, Size::Small);
                     frame.text_size(32, y, b"STEP", Size::Small);
                     frame.text_size(
-                        52, y, step_name(if cw_mode { 100 } else { value.step }),
+                        52, y, step_name(if cw_mode {
+                            operation.cw_step()
+                        } else {
+                            value.step
+                        }),
                         Size::Small,
                     );
                     frame.text_size(
@@ -349,10 +366,27 @@ pub(super) fn render(
                     widgets::number(frame, 34, y, now / 1000, Size::Small);
                     frame.text_size(92, y, b"SECONDS", Size::Small);
                 }
-                9 => meter(
-                    frame, y, if matched { receiver.rssi } else { 0 },
-                    appearance.meter,
-                ),
+                9 => {
+                    let available = request.enabled
+                        && matched && !transmitter.active
+                        && receiver.error == 0
+                        && receiver.sample_number != 0
+                        && receiver.rx_signal == request.rx_signal
+                        && matches!(receiver.phase, Phase::Receive);
+
+                    if appearance.meter == 3 {
+                        super::s_meter::render(
+                            frame, y, value.frequency,
+                            if available { Some(receiver.rssi) } else { None },
+                        );
+                    } else {
+                        meter(
+                            frame, y,
+                            if available { receiver.rssi } else { 0 },
+                            appearance.meter,
+                        );
+                    }
+                }
                 10..=12 => {
                     if cw_mode && !cfg!(feature = "cw") {
                         frame.text_size(2, y, b"CW NOT IN THIS IMAGE", Size::Small);
@@ -385,7 +419,7 @@ pub(super) fn render(
     }
 
     let warning: &[u8] = if operation.editing() {
-        b"F DEL / EMPTY F:6/7 / EXIT"
+        b"F DEL / EMPTY F:8/9 / EXIT"
     } else if !transmitter.ham {
         b"HAM OFF / CHECK AUTHORIZATION"
     } else if !operation.notice().is_empty() {
@@ -401,7 +435,7 @@ pub(super) fn render(
                 Some(state) if state.testing => b"USB INPUT TEST / NO RF",
                 Some(_) if transmitter.active => transmitter.status,
                 Some(state) if !state.qualified => b"RELEASE BOTH KEYS",
-                _ if appearance.hints => b"MENU: CW SETTINGS / 100HZ",
+                _ if appearance.hints => b"MENU: CW SETTINGS / VFO STEP",
                 _ => b"",
             }
         }

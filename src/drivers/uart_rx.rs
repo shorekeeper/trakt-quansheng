@@ -1,22 +1,8 @@
 //! USART1 receive buffering through DMA1 channel two.
-//!
-//! DMA alone writes the 256-byte static ring. Foreground reads use raw pointers
-//! and volatile accesses, not Rust references to DMA-owned storage. The request
-//! mapping is USART1 RX with byte transfers, memory increment, circular reload,
-//! and no DMA interrupt.
-//!
-//! A pass consumes at most 64 bytes from the producer position sampled through
-//! CNDTR. A complete lap is not recoverable from position alone. A service gap
-//! over fifty observed ticks discards buffered input and resets partial framing;
-//! this is not a lossless bulk-transport guarantee.
-//!
-//! USART errors reset partial framing and restart the ring. DMA errors disable
-//! reception. A complete staged import survives framing reset until released
-//! by its application owner.
-//!
-//! The protocol parser owns command recognition, binary-body isolation, CRC,
-//! and staged schema. This driver supplies bytes and transport-loss boundaries.
-//! No recognized command directly changes RF, persistent storage, or version state.
+//! DMA alone writes the 256-byte static ring. Foreground reads use raw pointers and volatile accesses, not Rust references to DMA-owned storage. The request mapping is USART1 RX with byte transfers, memory increment, circular reload, and no DMA interrupt.
+//! A pass consumes at most 64 bytes from the producer position sampled through CNDTR. A complete lap is not recoverable from position alone. A service gap over fifty observed ticks discards buffered input and resets partial framing; this is not a lossless bulk-transport guarantee.
+//! USART errors reset partial framing and restart the ring. DMA errors disable reception. A complete staged import survives framing reset until released by its application owner.
+//! The protocol parser owns command recognition, binary-body isolation, CRC, and staged schema. This driver supplies bytes and transport-loss boundaries. No recognized command directly changes RF, persistent storage, or version state.
 
 use core::arch::asm;
 use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
@@ -107,8 +93,7 @@ pub(super) struct Rx {
 }
 
 impl Rx {
-    /// USART1 must be disabled and the caller must own DMA channel
-    /// two and its request mapping. Call once after BSS initialization.
+    /// USART1 must be disabled and the caller must own DMA channel two and its request mapping. Call once after BSS initialization.
     pub(super) unsafe fn initialize() -> Self {
         unsafe {
             mcu::modify(mcu::RCC + 0x38, 1, 1);
@@ -164,6 +149,51 @@ impl Rx {
         self.tail = 0;
         self.commands.reset_partial();
         self.resyncs = self.resyncs.saturating_add(1);
+    }
+
+    /// Consume one raw inspection byte from the existing DMA ring. The normal screenshot and channel parsers are not serviced while inspection owns USART1. The inspection loop never returns to them.
+    /// A transport error discards partial inspection framing. The DMA configuration, channel mapping, and ring storage remain unchanged.
+    #[cfg(feature = "flash-read")]
+    pub(super) fn inspection_byte(&mut self) -> Result<Option<u8>, u32> {
+        if !self.live {
+            return Err(0x8201);
+        }
+
+        if unsafe { mcu::read(DMA) } & 0x80 != 0 {
+            self.stop();
+            return Err(0x8202);
+        }
+
+        if unsafe { mcu::read(USART) } & 15 != 0 {
+            self.recover();
+            return Err(0x8203);
+        }
+
+        let remaining = unsafe { mcu::read(CHANNEL + 4) };
+        let head = match position(remaining) {
+            Some(value) => value,
+            None => return Err(0x8204),
+        };
+
+        if head == self.tail {
+            return Ok(None);
+        }
+
+        unsafe { asm!("dmb", options(nostack, preserves_flags)) };
+
+        let bytes = unsafe { addr_of!(TRAKT_UART_RX.bytes) as *const u8 };
+        let byte = unsafe { read_volatile(bytes.add(self.tail)) };
+        self.tail = (self.tail + 1) & 255;
+
+        Ok(Some(byte))
+    }
+
+    /// Discard queued normal-protocol input at the exclusive mode boundary.
+    #[cfg(feature = "flash-read")]
+    pub(super) fn inspection_begin(&mut self) {
+        let remaining = unsafe { mcu::read(CHANNEL + 4) };
+        self.tail = position(remaining).unwrap_or(0);
+        self.commands.reset_partial();
     }
 
     pub(super) fn take_export(&mut self) -> bool {

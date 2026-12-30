@@ -1,22 +1,8 @@
 //! One bounded straight-key attack retained across transmitter preparation.
-//!
-//! A new admitted contact request arms one capture. If the contact is still
-//! held when TX becomes ready, output follows the physical contact normally.
-//! If it was released during preparation, the captured duration is replayed
-//! once after readiness. Captured duration is limited to 5..2000 ticks.
-//!
-//! This is deliberately one initial mark, not a queue of arbitrary straight
-//! key activity. Additional closures during preparation cannot accumulate an
-//! unbounded delayed message. Electronic paddle memory belongs to Keyer and
-//! does not use this object.
-//!
-//! The application cancels this capture on input loss, errors, settings or
-//! profile changes, and session cancellation. A retained attack grants no TX
-//! permission and cannot extend the transmitter's original complete-session
-//! timeout. Training and radiated CW use the same capture behavior.
-//!
-//! All durations are observed ticks. Readiness is supplied by the concrete
-//! RF/audio owner; no register, peripheral, heap, or static buffer is owned.
+//! A new admitted contact request arms one capture. If the contact is still held when TX becomes ready, output follows the physical contact normally. If it was released during preparation, the captured duration is replayed once after readiness. Captured duration is limited to 5..2000 ticks.
+//! This is deliberately one initial mark, not a queue of arbitrary straight key activity. Additional closures during preparation cannot accumulate an unbounded delayed message. Electronic paddle memory belongs to Keyer and does not use this object.
+//! The application cancels this capture on input loss, errors, settings or profile changes, and session cancellation. A retained attack grants no TX permission and cannot extend the transmitter's original complete-session timeout. Training and radiated CW use the same capture behavior.
+//! All durations are observed ticks. Readiness is supplied by the concrete RF/audio owner; no register, peripheral, heap, or static buffer is owned.
 
 use crate::app::time::reached;
 
@@ -39,10 +25,7 @@ impl Lead {
         self.until = 0;
     }
 
-    /// ready false records release but cannot produce a mark. State zero
-    /// follows live input; state one captures; two holds a completed attack;
-    /// three plays that attack once. A fresh held contact takes precedence
-    /// over the remaining replay, without producing another queued attack.
+    /// ready false records release but cannot produce a mark. State zero follows live input; state one captures; two holds a completed attack; three plays that attack once. A fresh held contact takes precedence over the remaining replay, without producing another queued attack.
     pub(crate) const fn poll(&mut self, now: u32, held: bool, ready: bool) -> bool {
         if self.state == 1 && !held {
             let elapsed = now.wrapping_sub(self.started);

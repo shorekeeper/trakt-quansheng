@@ -1,19 +1,7 @@
 //! Foreground work measured in observed SysTick increments.
-//!
-//! Start is the tick returned by the foreground wait. Finish is sampled
-//! after normal work, stack checking, and watchdog service. The recorder
-//! itself and the subsequent sleep are excluded.
-//!
-//! Differences include interrupts that ran during work. They do not include
-//! timer periods lost while interrupts were masked, and zero does not mean
-//! zero execution time. These counters are not WCET or CPU-cycle measurements.
-//!
-//! GAP is the separation between consecutive foreground starts. LONG counts
-//! passes spanning at least ten observed ticks. Counts saturate rather than
-//! wrapping; elapsed differences retain the counter's modular arithmetic.
-//! Only the foreground writes this record. The debug-tools feature controls
-//! its storage and finish-time sampling. Without that feature, view returns
-//! an unavailable zero state; no timing record is allocated or published.
+//! Start is the tick returned by the foreground wait. Finish is sampled after normal work, stack checking, and watchdog service. The recorder itself and the subsequent sleep are excluded.
+//! Differences include interrupts that ran during work. They do not include timer periods lost while interrupts were masked, and zero does not mean zero execution time. These counters are not WCET or CPU-cycle measurements.
+//! GAP is the separation between consecutive foreground starts. LONG counts passes spanning at least ten observed ticks. Counts saturate rather than wrapping; elapsed differences retain the counter's modular arithmetic. Only the foreground writes this record. The debug-tools feature controls its storage and finish-time sampling. Without that feature, view returns an unavailable zero state; no timing record is allocated or published.
 
 
 

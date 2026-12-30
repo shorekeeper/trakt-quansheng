@@ -1,15 +1,7 @@
 //! Timed SQL state independent of the monitor audio override.
-//!
-//! Opening requires all three open thresholds for 60 ticks. Closing requires
-//! failure of at least one close threshold for 120 ticks. A returning signal
-//! cancels the pending close; a failed opening sample cancels the pending open.
-//!
-//! Monitor, SQL zero, and PTT discard the detector history. Bypass may return
-//! open audio, but is_open remains false. Leaving bypass therefore cannot
-//! inherit its audio state as a detected carrier.
-//!
-//! Measurements are expected at 20-tick intervals. A gap over 100 ticks
-//! discards history rather than interpreting a stale candidate as continuous.
+//! Opening requires all three open thresholds for 60 ticks. Closing requires failure of at least one close threshold for 120 ticks. A returning signal cancels the pending close; a failed opening sample cancels the pending open.
+//! Monitor, SQL zero, and PTT discard the detector history. Bypass may return open audio, but is_open remains false. Leaving bypass therefore cannot inherit its audio state as a detected carrier.
+//! Measurements are expected at 20-tick intervals. A gap over 100 ticks discards history rather than interpreting a stale candidate as continuous.
 
 use crate::app::time::reached;
 use crate::storage::squelch::Thresholds;

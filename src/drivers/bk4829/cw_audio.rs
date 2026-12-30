@@ -1,44 +1,11 @@
 //! Local CW sidetone under the admitted transmitter's exclusive ownership.
-//!
-//! The BK4829 reference CW keyer uses AF_ALAM, selector two, while REG_50
-//! retains the TX modulation-mute command. AF DAC enable is REG_30 bit nine.
-//! Tone1 remains enabled across a session; REG_71 changes between the
-//! selected pitch and zero at mark/space edges. Rewriting REG_70 at every
-//! edge is avoided, following the reference's audio-pop handling.
-//!
-//! Full break-in removes RF before fading the local output. During that
-//! falling output-gain ramp this owner retains the mark frequency instead
-//! of abruptly setting REG_71 to zero at full output gain. The transmitter
-//! completes oscillator release at zero output gain before entering RX.
-//! Semi-break-in and practice retain their ordinary immediate frequency
-//! updates. The brief fading sidetone tail is not additional RF emission.
-//!
-//! This owner changes only REG_70 and REG_71. Transmitter owns AF selection,
-//! AF DAC enable, external amplifier timing, PA controls, and cleanup order.
-//! MIC ADC remains disabled. No RX, PA, frequency, power, or TX-unmute write
-//! is issued here. The shared tone conversion uses integer hertz.
-//!
-//! Tone gain code 28 matches the established local-tone default. The receive
-//! calibration's output gain and physical volume control remain unchanged.
-//! The gain is not a calibrated sound-pressure or RF-deviation value.
-//! Sidetone uses the selected RX pitch and is enabled during CW TX.
-//!
-//! Start captures REG_71 only after the caller checks parked RF.
-//! The generator must initially be disabled. Start produces silence.
-//! Transmitter enables the local DAC and speaker, then overlaps their
-//! settling deadline with RF preparation without restarting the audio path.
-//! Both audio settling and RF checks precede cw_ready. Practice uses the
-//! same local preparation but never progresses into an RF setup sequence.
-//!
-//! Cleanup runs after PA, RF links, and the external amplifier are off.
-//! It disables Tone1 and restores the captured oscillator word. It does not
-//! restore an enabled generator, AF route, amplifier, or TX permission.
-//! REG_50 readback has no assumed mirror contract. The enclosing owner
-//! continues issuing its established BB18 mute command and checks MIC ADC,
-//! FSK, subaudio, the exact link tuple, and these generator registers.
-//!
-//! Register retention is not a measurement of local audio or RF emissions.
-//! Audible sidetone and absence of transmitted tone require separate tests.
+//! The BK4829 reference CW keyer uses AF_ALAM, selector two, while REG_50 retains the TX modulation-mute command. AF DAC enable is REG_30 bit nine. Tone1 remains enabled across a session; REG_71 changes between the selected pitch and zero at mark/space edges. Rewriting REG_70 at every edge is avoided, following the reference's audio-pop handling.
+//! Full break-in removes RF before fading the local output. During that falling output-gain ramp this owner retains the mark frequency instead of abruptly setting REG_71 to zero at full output gain. The transmitter completes oscillator release at zero output gain before entering RX. Semi-break-in and practice retain their ordinary immediate frequency updates. The brief fading sidetone tail is not additional RF emission.
+//! This owner changes only REG_70 and REG_71. Transmitter owns AF selection, AF DAC enable, external amplifier timing, PA controls, and cleanup order. MIC ADC remains disabled. No RX, PA, frequency, power, or TX-unmute write is issued here. The shared tone conversion uses integer hertz.
+//! Tone gain code 28 matches the established local-tone default. The receive calibration's output gain and physical volume control remain unchanged. The gain is not a calibrated sound-pressure or RF-deviation value. Sidetone uses the selected RX pitch and is enabled during CW TX.
+//! Start captures REG_71 only after the caller checks parked RF. The generator must initially be disabled. Start produces silence. Transmitter enables the local DAC and speaker, then overlaps their settling deadline with RF preparation without restarting the audio path. Both audio settling and RF checks precede cw_ready. Practice uses the same local preparation but never progresses into an RF setup sequence.
+//! Cleanup runs after PA, RF links, and the external amplifier are off. It disables Tone1 and restores the captured oscillator word. It does not restore an enabled generator, AF route, amplifier, or TX permission. REG_50 readback has no assumed mirror contract. The enclosing owner continues issuing its established BB18 mute command and checks MIC ADC, FSK, subaudio, the exact link tuple, and these generator registers.
+//! Register retention is not a measurement of local audio or RF emissions. Audible sidetone and absence of transmitted tone require separate tests.
 
 use super::{read, write};
 
@@ -70,9 +37,7 @@ impl Sidetone {
         if self.active { self.control } else { 0 }
     }
 
-    /// True while the oscillator carries the mark frequency. During a
-    /// full-break-in output fade this can outlast the already removed RF
-    /// mark. Radiated mark observations belong to the transmitter controls.
+    /// True while the oscillator carries the mark frequency. During a full-break-in output fade this can outlast the already removed RF mark. Radiated mark observations belong to the transmitter controls.
     pub(super) const fn down(&self) -> bool {
         self.active && self.down
     }
@@ -86,10 +51,7 @@ impl Sidetone {
         if self.active && self.down { self.pitch_word } else { 0 }
     }
 
-    /// Retain oscillator frequency while the full-break-in output gain
-    /// falls. This grants no RF permission and performs no register write.
-    /// The transmitter calls key(false) once the output gain reaches zero,
-    /// before selecting RX. Cancellation disables the generator directly.
+    /// Retain oscillator frequency while the full-break-in output gain falls. This grants no RF permission and performs no register write. The transmitter calls key(false) once the output gain reaches zero, before selecting RX. Cancellation disables the generator directly.
     pub(super) fn defer_release(&mut self) {
         self.release_pending = self.active && self.down;
     }
@@ -113,8 +75,7 @@ impl Sidetone {
         self.check()
     }
 
-    /// Called after the transmitter finishes the corresponding RF edge.
-    /// Keeping the generator enabled avoids restarting it for every element.
+    /// Called after the transmitter finishes the corresponding RF edge. Keeping the generator enabled avoids restarting it for every element.
     pub(super) fn key(&mut self, down: bool) {
         self.release_pending = false;
         if self.active && self.down != down {

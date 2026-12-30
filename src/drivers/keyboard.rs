@@ -1,16 +1,7 @@
 //! Foreground keypad scanning and independent PTT filtering.
-//!
-//! One column is sampled per observed tick. Columns use open-drain outputs:
-//! an inactive column is released, not driven against another pressed key.
-//! A complete scan includes the all-released state for the two side buttons.
-//!
-//! Thirty stable ticks accept an edge. Hold is reported after 500 ticks;
-//! only Up and Down repeat, starting at 600 ticks with a 100-tick period.
-//! Delayed repeats are coalesced into one event. Multiple observed matrix
-//! keys are rejected; this is not a multi-key or ghost-key decoder.
-//!
-//! PTT has its own filter and never enters the matrix selection. All events
-//! are diagnostic input. This module cannot enable RF transmission.
+//! One column is sampled per observed tick. Columns use open-drain outputs: an inactive column is released, not driven against another pressed key. A complete scan includes the all-released state for the two side buttons.
+//! Thirty stable ticks accept an edge. Hold is reported after 500 ticks; only Up and Down repeat, starting at 600 ticks with a 100-tick period. Delayed repeats are coalesced into one event. Multiple observed matrix keys are rejected; this is not a multi-key or ghost-key decoder.
+//! PTT has its own filter and never enters the matrix selection. All events are diagnostic input. This module cannot enable RF transmission.
 
 
 
@@ -168,8 +159,7 @@ impl Button {
     }
 }
 
-/// Each nibble contains active-low rows normalized to row order:
-/// bit zero is PB15, bit three is PB12. Nibble zero has no selected column.
+/// Each nibble contains active-low rows normalized to row order: bit zero is PB15, bit three is PB12. Nibble zero has no selected column.
 const fn decode(rows: [u8; 5]) -> Option<Key> {
     let matrix = [
         [Key::Menu, Key::One, Key::Four, Key::Seven],
@@ -319,11 +309,8 @@ pub(crate) struct Input {
 }
 
 impl Input {
-    /// Owns PB3..PB6, PB12..PB15, and PB10. CW compositions additionally
-    /// own PA11/PA12 through the passive USB paddle driver.
-    ///
-    /// no other execution context may configure or scan these pins.
-    /// GPIO clocks must be available and the keypad must not share an active bus.
+    /// Owns PB3..PB6, PB12..PB15, and PB10. CW compositions additionally own PA11/PA12 through the passive USB paddle driver.
+    /// no other execution context may configure or scan these pins. GPIO clocks must be available and the keypad must not share an active bus.
     pub(crate) unsafe fn initialize() -> Self {
         unsafe {
             mcu::enable_gpio();
@@ -372,29 +359,20 @@ impl Input {
         matches!(self.ptt.stable, Key::Ptt)
     }
 
-    /// TX admission uses the debounced input; shutdown also consults this
-    /// raw level so it does not wait for release debounce.
+    /// TX admission uses the debounced input; shutdown also consults this raw level so it does not wait for release debounce.
     pub(crate) fn raw_ptt(&self) -> bool {
         (unsafe { mcu::read(mcu::GPIO_B + 0x10) }) & (1u32 << 10) == 0
     }
 
-    /// Select pull-ups only while a USB CW input source owns the screen.
-    /// The RF task consumes the transition before constructing TX context.
+    /// Select pull-ups only while a USB CW input source owns the screen. The RF task consumes the transition before constructing TX context.
     #[cfg(feature = "cw")]
     pub(crate) fn cw_usb_select(&mut self, now: u32, selected: bool) -> bool {
         self.cw_usb.select(now, selected)
     }
 
-    /// Return the selected pair only; unavailable USB cannot fall back to
-    /// local PTT. USB obtains tip/ring simultaneously from GPIOA.
-    ///
-    /// Local acquisition reads PTT directly and the latest baseline Side1
-    /// sample. Baseline acquisition takes one complete five-column scan,
-    /// so this pair is not a simultaneous GPIO snapshot. A stale local
-    /// scan rejects both contacts. USB does not depend on matrix freshness.
-    ///
-    /// The CW owner applies its short press filter. Normal keypad and
-    /// voice-PTT filtering retain their thirty-tick behavior.
+    /// Return the selected pair only; unavailable USB cannot fall back to local PTT. USB obtains tip/ring simultaneously from GPIOA.
+    /// Local acquisition reads PTT directly and the latest baseline Side1 sample. Baseline acquisition takes one complete five-column scan, so this pair is not a simultaneous GPIO snapshot. A stale local scan rejects both contacts. USB does not depend on matrix freshness.
+    /// The CW owner applies its short press filter. Normal keypad and voice-PTT filtering retain their thirty-tick behavior.
     #[cfg(feature = "cw")]
     pub(crate) fn cw_contacts(
         &self, now: u32, usb: bool,
@@ -408,8 +386,7 @@ impl Input {
         }
     }
 
-    /// Returns at most two transitions per filter. PTT and matrix input
-    /// remain independent even when both change in the same pass.
+    /// Returns at most two transitions per filter. PTT and matrix input remain independent even when both change in the same pass.
     pub(crate) fn poll(&mut self, now: u32) -> [Option<Event>; 4] {
         let pressed = unsafe { mcu::read(mcu::GPIO_B + 0x10) } & (1 << 10) == 0;
         let ptt = if pressed { Key::Ptt } else { Key::None };
@@ -424,9 +401,7 @@ impl Input {
         if let Some(rows) = self.scanner.step(now) {
             #[cfg(feature = "cw")]
             {
-                // Baseline rows were sampled with every column released.
-                // This path does not use the single-key matrix decoder:
-                // PTT and Side1 remain independently visible when squeezed.
+                // Baseline rows were sampled with every column released. This path does not use the single-key matrix decoder: PTT and Side1 remain independently visible when squeezed.
                 self.cw_side = rows[0] & 1 != 0;
                 self.cw_tick = now;
                 self.cw_sampled = true;

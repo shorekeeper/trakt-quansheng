@@ -1,8 +1,5 @@
 //! Foreground serial diagnostic view without buffer or peripheral ownership.
-//!
-//! A compiled UART driver copies its last published observation into this
-//! value. An absent transport returns zero counters with live false.
-//! This structure is not itself a static diagnostic record.
+//! A compiled UART driver copies its last published observation into this value. An absent transport returns zero counters with live false. This structure is not itself a static diagnostic record.
 
 #[derive(Clone, Copy)]
 pub(crate) struct View {

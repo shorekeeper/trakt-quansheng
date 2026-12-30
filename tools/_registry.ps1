@@ -13,21 +13,25 @@ $global:TraktCommands = [ordered]@{
     audit = @{ Summary = 'Check active source and dependency policy'; Options = @() }
     status = @{ Summary = 'Show Git and project state'; Options = @() }
     calib = @{ Summary = 'Inspect a saved calibration block'; Options = @('--offset') }
-    build = @{
-        Summary = 'Reserve a version and build the selected profile'
-        Options = @('dev', 'release', '--assign', '--ignore-increment', '--variant=full', '--variant=radio', '--variant=compact', '--variant=standalone', '--variant=debug', '--variant=full-fam', '--variant=fsk', '--variant=fsk-debug', '--variant=cw', '--variant=cw-debug')
+    flash = @{
+        Summary = 'Read external SPI Flash or map a complete dump'
+        Options = @('map', 'dump')
     }
-    check = @{ Summary = 'Check target code without linking'; Options = @('dev', 'release', '--variant=full', '--variant=radio', '--variant=compact', '--variant=standalone', '--variant=debug', '--variant=full-fam', '--variant=fsk', '--variant=fsk-debug', '--variant=cw', '--variant=cw-debug') }
-    inspect = @{ Summary = 'Verify exported ELF, BIN, and memory accounting'; Options = @('dev', 'release', '--variant=full', '--variant=radio', '--variant=compact', '--variant=standalone', '--variant=debug', '--variant=full-fam', '--variant=fsk', '--variant=fsk-debug', '--variant=cw', '--variant=cw-debug') }
-    frames = @{ Summary = 'Emit assembly and show foreground task prologues'; Options = @('dev', 'release', '--variant=full', '--variant=radio', '--variant=compact', '--variant=standalone', '--variant=debug', '--variant=full-fam', '--variant=fsk', '--variant=fsk-debug', '--variant=cw', '--variant=cw-debug') }
+    build = @{
+        Summary = 'Build firmware, SRAM bench, or paired external editors'
+        Options = @('dev', 'release', 'overlay-test', 'overlay-local', '--assign', '--ignore-increment', '--variant=full', '--variant=radio', '--variant=compact', '--variant=standalone', '--variant=debug', '--variant=full-fam', '--variant=fsk', '--variant=fsk-debug', '--variant=cw-id', '--variant=cw-local', '--variant=cw', '--variant=cw-debug')
+    }
+    check = @{ Summary = 'Check target code without linking'; Options = @('dev', 'release', '--variant=full', '--variant=radio', '--variant=compact', '--variant=standalone', '--variant=debug', '--variant=full-fam', '--variant=fsk', '--variant=fsk-debug', '--variant=cw-id', '--variant=cw-local', '--variant=cw', '--variant=cw-debug') }
+    inspect = @{ Summary = 'Verify exported ELF, BIN, and memory accounting'; Options = @('dev', 'release', '--variant=full', '--variant=radio', '--variant=compact', '--variant=standalone', '--variant=debug', '--variant=full-fam', '--variant=fsk', '--variant=fsk-debug', '--variant=cw-id', '--variant=cw-local', '--variant=cw', '--variant=cw-debug') }
+    frames = @{ Summary = 'Emit assembly and show foreground task prologues'; Options = @('dev', 'release', '--variant=full', '--variant=radio', '--variant=compact', '--variant=standalone', '--variant=debug', '--variant=full-fam', '--variant=fsk', '--variant=fsk-debug', '--variant=cw-id', '--variant=cw-local', '--variant=cw', '--variant=cw-debug') }
     size = @{
-        Summary = 'Attribute Flash use through an enlarged analysis link'
-        Options = @('dev', 'release', '--no-overflow-checks', '--variant=full', '--variant=radio', '--variant=compact', '--variant=standalone', '--variant=debug', '--variant=full-fam', '--variant=fsk', '--variant=fsk-debug', '--variant=cw', '--variant=cw-debug')
+        Summary = 'Measure Flash, independent editors, or joint overlays'
+        Options = @('dev', 'release', '--editors', '--overlay', '--no-overflow-checks', '--variant=full', '--variant=radio', '--variant=compact', '--variant=standalone', '--variant=debug', '--variant=full-fam', '--variant=fsk', '--variant=fsk-debug', '--variant=cw-id', '--variant=cw-local', '--variant=cw', '--variant=cw-debug')
     }
     test = @{ Summary = 'Run host checks'; Options = @('tools', 'all') }
     ci = @{
         Summary = 'Run selected gates with one firmware version'
-        Options = @('audit', 'tools', 'firmware', '--assign', '--ignore-increment', '--variant=all', '--variant=full', '--variant=radio', '--variant=compact', '--variant=standalone', '--variant=debug', '--variant=full-fam', '--variant=fsk', '--variant=fsk-debug', '--variant=cw', '--variant=cw-debug')
+        Options = @('audit', 'tools', 'firmware', '--assign', '--ignore-increment', '--variant=all', '--variant=full', '--variant=radio', '--variant=compact', '--variant=standalone', '--variant=debug', '--variant=full-fam', '--variant=fsk', '--variant=fsk-debug', '--variant=cw-id', '--variant=cw-local', '--variant=cw', '--variant=cw-debug')
     }
     trace = @{ Summary = 'Inspect command traces'; Options = @('last', 'list') }
     alias = @{ Summary = 'List, save, or remove user aliases'; Options = @('remove') }

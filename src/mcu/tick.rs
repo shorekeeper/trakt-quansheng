@@ -1,17 +1,7 @@
 //! Millisecond counter driven by SysTick at decoded nominal HCLK.
-//!
-//! The handler checks its sampled stack position, increments one aligned word,
-//! and enforces the armed TX cutoff. Foreground snapshots preserve and restore
-//! PRIMASK around the volatile counter read. No shared Rust reference to the
-//! counter is constructed.
-//!
-//! SysTick has one pending flag. Interrupt masking across several timer periods
-//! loses elapsed increments. This counter therefore does not measure time spent
-//! with interrupts disabled and is not an independent foreground-stall detector.
-//!
-//! wait closes the check-to-sleep window under PRIMASK, waits for an exception,
-//! then restores the mask. A stopped counter provides no local timeout;
-//! foreground watchdog service stops when the wait cannot make progress.
+//! The handler checks its sampled stack position, increments one aligned word, and enforces the armed TX cutoff. Foreground snapshots preserve and restore PRIMASK around the volatile counter read. No shared Rust reference to the counter is constructed.
+//! SysTick has one pending flag. Interrupt masking across several timer periods loses elapsed increments. This counter therefore does not measure time spent with interrupts disabled and is not an independent foreground-stall detector.
+//! wait closes the check-to-sleep window under PRIMASK, waits for an exception, then restores the mask. A stopped counter provides no local timeout; foreground watchdog service stops when the wait cannot make progress.
 
 use core::arch::asm;
 use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
@@ -24,8 +14,7 @@ const SYSTICK: usize = 0xE000_E010;
 #[no_mangle]
 static mut TRAKT_TICKS: u32 = 0;
 
-/// Exact nominal cycles per millisecond are required. No fractional reload
-/// correction is performed.
+/// Exact nominal cycles per millisecond are required. No fractional reload correction is performed.
 pub(crate) const fn reload(hclk: u32) -> Option<u32> {
     if hclk < 1_000 || hclk % 1_000 != 0 {
         return None;
@@ -39,9 +28,7 @@ pub(crate) const fn reload(hclk: u32) -> Option<u32> {
 }
 
 /// Starts SysTick with its exception still masked by PRIMASK.
-///
-/// startup must have initialized RAM and installed SysTick_Handler.
-/// The caller must own SysTick with interrupts masked.
+/// startup must have initialized RAM and installed SysTick_Handler. The caller must own SysTick with interrupts masked.
 pub(crate) unsafe fn initialize(hclk: u32) -> Option<u32> {
     let load = reload(hclk)?;
     unsafe {
@@ -69,19 +56,14 @@ pub extern "C" fn SysTick_Handler() {
     }
 }
 
-/// Returns one foreground snapshot with the handler excluded during the
-/// read. The prior interrupt mask is restored before returning.
+/// Returns one foreground snapshot with the handler excluded during the read. The prior interrupt mask is restored before returning.
 pub(crate) fn snapshot() -> u32 {
     let _mask = mcu::InterruptMask::acquire();
     unsafe { read_volatile(addr_of!(TRAKT_TICKS)) }
 }
 
-/// Waits for a counter change without leaving a check-to-sleep window.
-/// PRIMASK prevents handler execution during the check. A pending exception
-/// wakes WFI, and restoring the mask lets its handler update the counter.
-///
-/// Call only from foreground code with interrupts enabled. The counter
-/// must already be running; no independent timeout exists if it stops.
+/// Waits for a counter change without leaving a check-to-sleep window. PRIMASK prevents handler execution during the check. A pending exception wakes WFI, and restoring the mask lets its handler update the counter.
+/// Call only from foreground code with interrupts enabled. The counter must already be running; no independent timeout exists if it stops.
 pub(crate) fn wait(previous: u32) -> u32 {
     loop {
         let mask = mcu::InterruptMask::acquire();

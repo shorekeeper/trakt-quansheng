@@ -1,17 +1,7 @@
 //! RF readback checks and watchdog service for the diagnostic loop.
-//!
-//! RF is inhibited before the watchdog is configured. An AF selection
-//! challenge then checks that the bus can read two distinct written values.
-//! The boot check enables neither RX nor TX. A foreground receiver may
-//! subsequently request the receive-aware control check; TX stays excluded.
-//!
-//! A successful foreground pass refreshes IWDG. Once per 1000 observed ticks,
-//! the RF register set is read again before that refresh. Any mismatch enters
-//! the common trap, which issues disabling writes and stops watchdog service.
-//!
-//! TRAKT_BENCH contains the most recent register snapshot and refresh count.
-//! Its signature does not establish hardware safety; readback and absence of
-//! unexpected RF must both be checked during the bench test.
+//! RF is inhibited before the watchdog is configured. An AF selection challenge then checks that the bus can read two distinct written values. The boot check enables neither RX nor TX. A foreground receiver may subsequently request the receive-aware control check; TX stays excluded.
+//! A successful foreground pass refreshes IWDG. Once per 1000 observed ticks, the RF register set is read again before that refresh. Any mismatch enters the common trap, which issues disabling writes and stops watchdog service.
+//! TRAKT_BENCH contains the most recent register snapshot and refresh count. Its signature does not establish hardware safety; readback and absence of unexpected RF must both be checked during the bench test.
 
 
 
@@ -55,9 +45,7 @@ pub(crate) struct Guard {
 }
 
 impl Guard {
-    /// Requires the board pins to be initialized and interrupts masked.
-    /// Only HCLK from 24 to 72 MHz is admitted for this diagnostic transport.
-    /// This frequency bound does not replace physical timing measurements.
+    /// Requires the board pins to be initialized and interrupts masked. Only HCLK from 24 to 72 MHz is admitted for this diagnostic transport. This frequency bound does not replace physical timing measurements.
     pub(crate) fn initialize(hclk: u32) -> Self {
         if !(24_000_000..=72_000_000).contains(&hclk) {
             startup::stop(0x4004);
@@ -117,8 +105,7 @@ impl Guard {
         crate::observation::publish!(TRAKT_BENCH, state, 0x5442_4354);
     }
 
-    /// Selects only between inhibited and receive-only control checks.
-    /// The receiver performs its own frequency and profile readback.
+    /// Selects only between inhibited and receive-only control checks. The receiver performs its own frequency and profile readback.
     pub(crate) fn receiver_owned(&mut self, owned: bool) {
         self.receiver_owned = owned;
     }

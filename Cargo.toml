@@ -17,15 +17,12 @@ bench = false
 
 [dependencies]
 
-# Features select firmware code, not third-party packages.
-# Every named composition retains RF checks, watchdogs, fault capture, and stack guards.
+# Features select firmware code, not third-party packages. Every named composition retains RF checks, watchdogs, fault capture, and stack guards.
 [features]
 default = ["diagnostics", "spectrum", "uart"]
-# Read-only Stack, Power, Last fault, and available UART screens, together
-# with the stack watermark and serial record they display.
+# Read-only Stack, Power, Last fault, and available UART screens, together with the stack watermark and serial record they display.
 diagnostics = []
-# Extended debugger records, diagnostic screens, controlled recovery tests,
-# UART text telemetry, and the read-only erased-sector search.
+# Extended debugger records, diagnostic screens, controlled recovery tests, UART text telemetry, and the read-only erased-sector search.
 debug-tools = ["diagnostics"]
 # Shifted FM transmission from an explicitly enabled AM profile.
 fam = []
@@ -33,11 +30,24 @@ fam = []
 fsk = []
 # Carrier keying and baseband reception on the existing board.
 cw = []
+
+# Manual voice identification and compact receive identification. The CW composition excludes the operational VOX comparator.
+ptt-id = ["cw"]
 # CW diagnostic navigation; mandatory RF and fault protection is independent.
 cw-debug = ["diagnostics", "cw"]
 
 spectrum = []
 uart = []
+# Locally selected read-only SPI Flash inspection over USART1.
+flash-read = ["uart"]
+
+# Editor placement requires the joint linker and its resident directory. The bench composition carries the editor bodies in internal Flash.
+editor-overlay = []
+editor-bench = ["editor-overlay", "cw"]
+
+# The external editor source is selected at build time. Only the installation image contains the additional page-program command.
+editor-bank-b = []
+editor-install = []
 
 [profile.dev]
 opt-level = "z"

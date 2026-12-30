@@ -1,21 +1,8 @@
 //! Exact comparison with the accepted logical settings baseline.
-//!
-//! The baseline contains all 148 Snapshot words, occupying 592 bytes. Journal
-//! packing maps those fields into 448 persistent bytes. Comparison includes
-//! names, both VFOs, channel routes and signaling, presentation, sound, power,
-//! TOT, HAM, VOX enable/threshold/hold, microphone processing, and saved DW.
-//!
-//! Runtime RX, monitor, scanning progress, and the temporary DW listening VFO
-//! are outside the Snapshot. They cannot create an unsaved-settings marker.
-//!
-//! One foreground owner borrows the static baseline after BSS initialization.
-//! Defaults establish it when no saved record exists; validated Load replaces
-//! it. Save replaces it only after verified committed completion. Reset RAM
-//! and TestTorn do not accept a new baseline.
-//!
-//! Comparison is triggered by relevant settings operations, not every
-//! foreground pass. This module allocates no storage, computes no checksum,
-//! and issues no persistent write.
+//! The baseline contains all 148 Snapshot words, occupying 592 bytes. Journal packing maps those fields into 448 persistent bytes. Comparison includes names, both VFOs, channel routes and signaling, presentation, sound, power, TOT, HAM, VOX enable/threshold/hold, microphone processing, and saved DW.
+//! Runtime RX, monitor, scanning progress, and the temporary DW listening VFO are outside the Snapshot. They cannot create an unsaved-settings marker.
+//! One foreground owner borrows the static baseline after BSS initialization. Defaults establish it when no saved record exists; validated Load replaces it. Save replaces it only after verified committed completion. Reset RAM and TestTorn do not accept a new baseline.
+//! Comparison is triggered by relevant settings operations, not every foreground pass. This module allocates no storage, computes no checksum, and issues no persistent write.
 
 use core::ptr::addr_of_mut;
 
@@ -45,8 +32,7 @@ pub(super) struct Changes {
 }
 
 impl Changes {
-    /// construct once after BSS initialization. No other context
-    /// may access TRAKT_CLEAN_SETTINGS while this owner exists.
+    /// construct once after BSS initialization. No other context may access TRAKT_CLEAN_SETTINGS while this owner exists.
     pub(super) unsafe fn new() -> Self {
         Self {
             baseline: unsafe { &mut *addr_of_mut!(TRAKT_CLEAN_SETTINGS) },

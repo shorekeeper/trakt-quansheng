@@ -1,20 +1,8 @@
 //! Read-only calibration acquisition and exclusive flash transport ownership.
-//!
-//! The settings journal borrows the transport only after acquisition ends.
-//! Its writes are restricted by the driver to the two Trakt record sectors;
-//! the calibration block remains read only.
-//!
-//! The physical block at 010000 is read into one static 512-byte buffer.
-//! A second transaction compares every byte against that buffer. No second
-//! block-sized stack or RAM buffer is used.
-//!
-//! Status reads precede acquisition and follow comparison. Busy or suspended
-//! memory is not accepted as a stable snapshot. Unknown identification,
-//! transport failure, or a differing byte leaves the diagnostic unavailable.
-//!
-//! CRC32 identifies the acquired bytes for comparison with a saved dump.
-//! It is computed here, not read from a factory checksum field. Equal reads
-//! do not prove correct calibration. Only a validated summary is exposed.
+//! The settings journal borrows the transport only after acquisition ends. Its writes are restricted by the driver to the two Trakt record sectors; the calibration block remains read only.
+//! The physical block at 010000 is read into one static 512-byte buffer. A second transaction compares every byte against that buffer. No second block-sized stack or RAM buffer is used.
+//! Status reads precede acquisition and follow comparison. Busy or suspended memory is not accepted as a stable snapshot. Unknown identification, transport failure, or a differing byte leaves the diagnostic unavailable.
+//! CRC32 identifies the acquired bytes for comparison with a saved dump. It is computed here, not read from a factory checksum field. Equal reads do not prove correct calibration. Only a validated summary is exposed.
 
 #[cfg(feature = "debug-tools")]
 pub(crate) mod area;
@@ -22,6 +10,8 @@ pub(crate) mod area;
 #[path = "area_off.rs"]
 pub(crate) mod area;
 pub(crate) mod calibration;
+#[cfg(feature = "editor-overlay")]
+pub(crate) mod editor_load;
 pub(crate) mod journal;
 pub(crate) mod record;
 mod profile_layout;
@@ -108,11 +98,8 @@ pub(crate) struct Memory {
 }
 
 impl Memory {
-    /// Borrows the calibration buffer once and takes exclusive ownership
-    /// of the flash transport. No ISR may access either resource.
-    ///
-    /// startup must have cleared BSS. Call only once, with no
-    /// other references to TRAKT_CALIBRATION or users of SPI2.
+    /// Borrows the calibration buffer once and takes exclusive ownership of the flash transport. No ISR may access either resource.
+    /// startup must have cleared BSS. Call only once, with no other references to TRAKT_CALIBRATION or users of SPI2.
     pub(crate) unsafe fn initialize(pclk: u32) -> Option<Self> {
         let flash = unsafe { Flash::initialize(pclk)? };
         let block = unsafe { &mut *addr_of_mut!(TRAKT_CALIBRATION) };
@@ -132,9 +119,7 @@ impl Memory {
         })
     }
 
-    /// Construct the cached acquisition view at one shared runtime boundary.
-    /// Calibration availability follows the acquisition owner's state.
-    /// This getter neither accesses Flash nor changes transport ownership.
+    /// Construct the cached acquisition view at one shared runtime boundary. Calibration availability follows the acquisition owner's state. This getter neither accesses Flash nor changes transport ownership.
     #[inline(never)]
     pub(crate) fn view(&self) -> View {
         View {
@@ -145,15 +130,8 @@ impl Memory {
         }
     }
 
-    /// Returns thresholds only after both calibration reads agreed.
-    /// Level zero bypasses SQL but does not bypass calibration acquisition.
-    /// FM uses the VHF factory table through 174 MHz and UHF above it.
-    /// Extended RX has no independently calibrated FM table here; table
-    /// selection is separate from the board's 280 MHz LNA switch.
-    ///
-    /// AM selects its independent raw-RSSI scale and does not decode an
-    /// unused FM threshold row. This does not bypass the acquired calibration
-    /// summary required separately for receiver initialization and audio gain.
+    /// Returns thresholds only after both calibration reads agreed. Level zero bypasses SQL but does not bypass calibration acquisition. FM uses the VHF factory table through 174 MHz and UHF above it. Extended RX has no independently calibrated FM table here; table selection is separate from the board's 280 MHz LNA switch.
+    /// AM selects its independent raw-RSSI scale and does not decode an unused FM threshold row. This does not bypass the acquired calibration summary required separately for receiver initialization and audio gain.
     pub(crate) fn squelch(
         &self,
         frequency: u32,
@@ -166,9 +144,7 @@ impl Memory {
         squelch::select(&self.block.bytes, frequency, level, am)
     }
 
-    /// Calibration acquisition ends before the journal can own a transaction.
-    /// This borrow does not escape a foreground pump; the journal's next
-    /// transaction continues through the same Flash instance.
+    /// Calibration acquisition ends before the journal can own a transaction. This borrow does not escape a foreground pump; the journal's next transaction continues through the same Flash instance.
     pub(crate) fn journal_flash(&mut self) -> Option<&mut Flash> {
         if matches!(self.phase, Phase::Ready) {
             Some(&mut self.flash)
@@ -269,8 +245,7 @@ impl Memory {
         }
     }
 
-    /// Performs at most 128 byte-transport steps. Neither a busy chip nor
-    /// a failed acquisition blocks the rest of the foreground loop.
+    /// Performs at most 128 byte-transport steps. Neither a busy chip nor a failed acquisition blocks the rest of the foreground loop.
     pub(crate) fn pump(&mut self, now: u32) {
         if matches!(self.phase, Phase::Ready | Phase::Failed) {
             return;

@@ -1,9 +1,5 @@
 //! Host-only register model for the production USB paddle owner.
-//!
-//! The four modeled words cover only the registers that driver accesses.
-//! Every test uses its own thread-local register array. This is a check of
-//! addressing, masks, contact mapping, and ownership transitions, not a model
-//! of the USB PHY, GPIO electrical behavior, pull-up strength, or RF coupling.
+//! The four modeled words cover only the registers that driver accesses. Every test uses its own thread-local register array. This is a check of addressing, masks, contact mapping, and ownership transitions, not a model of the USB PHY, GPIO electrical behavior, pull-up strength, or RF coupling.
 
 use std::cell::RefCell;
 

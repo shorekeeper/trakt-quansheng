@@ -1,31 +1,9 @@
 //! Runtime stack observations and controlled recovery tests.
-//!
-//! Reset paints reserved stack RAM before the first Rust call. The bottom
-//! sixteen bytes of each stack carry a distinct guard. Foreground scanning
-//! checks at most sixteen painted words per pass with interrupts masked;
-//! it never scans the currently occupied main-stack region.
-//!
-//! Guard and sampled-margin checks run in every composition. Watermark
-//! scanning and TRAKT_STACK publication run only with diagnostics, whose
-//! Stack screen consumes them; the record stays allocated but unpublished.
-//!
-//! A changed paint word records prior use. Sampled MSP contributes current
-//! use, including the observer itself. Equal data and paint can hide prior
-//! use, and sampling does not establish a worst-case bound. No MPU or
-//! hardware stack limit is implied by the guard.
-//!
-//! Previous failure data is copied once from noinit into ordinary BSS.
-//! Its publication word contains a format-specific CRC over the remaining
-//! fifteen words. Incompatible, incomplete, and corrupted records are rejected.
-//! The record occupies a fixed 64-byte reservation above both stacks.
-//! Application clearing and stack painting exclude that reservation.
-//! Loader retention is still tested rather than assumed; an absent record
-//! is not proof that the preceding run completed normally.
-//!
-//! Recovery tests require parked RF and an idle foreground storage owner.
-//! They never modify saved settings. Watchdog testing deliberately masks
-//! interrupts and stops servicing IWDG; exception testing executes UDF.
-//! Neither test restores itself or TX admission after reboot.
+//! Reset paints reserved stack RAM before the first Rust call. The bottom sixteen bytes of each stack carry a distinct guard. Foreground scanning checks at most sixteen painted words per pass with interrupts masked; it never scans the currently occupied main-stack region.
+//! Guard and sampled-margin checks run in every composition. Watermark scanning and TRAKT_STACK publication run only with diagnostics, whose Stack screen consumes them; the record stays allocated but unpublished.
+//! A changed paint word records prior use. Sampled MSP contributes current use, including the observer itself. Equal data and paint can hide prior use, and sampling does not establish a worst-case bound. No MPU or hardware stack limit is implied by the guard.
+//! Previous failure data is copied once from noinit into ordinary BSS. Its publication word contains a format-specific CRC over the remaining fifteen words. Incompatible, incomplete, and corrupted records are rejected. The record occupies a fixed 64-byte reservation above both stacks. Application clearing and stack painting exclude that reservation. Loader retention is still tested rather than assumed; an absent record is not proof that the preceding run completed normally.
+//! Recovery tests require parked RF and an idle foreground storage owner. They never modify saved settings. Watchdog testing deliberately masks interrupts and stops servicing IWDG; exception testing executes UDF. Neither test restores itself or TX admission after reboot.
 
 pub(crate) mod timing;
 
@@ -41,9 +19,7 @@ pub(crate) struct MemoryView {
     pub(crate) unassigned: u32,
 }
 
-/// Uses linked section extents. Static includes data, BSS, and retained RAM;
-/// the stack value is its full reservation, not the observed watermark.
-/// Unassigned is the gap below the emergency stack, not an available heap.
+/// Uses linked section extents. Static includes data, BSS, and retained RAM; the stack value is its full reservation, not the observed watermark. Unassigned is the gap below the emergency stack, not an available heap.
 #[inline(never)]
 pub(crate) fn memory_view() -> MemoryView {
     let data = (addr_of!(__data_end) as usize)
@@ -106,9 +82,7 @@ pub(crate) struct FaultView {
 #[no_mangle]
 static mut TRAKT_LAST_FAULT: [u32; 16] = [0; 16];
 
-/// CRC32 covers fifteen payload words in little-endian byte order. The
-/// format salt participates in the publication checksum; zero publication
-/// is invalid. Readers also validate the payload's field constraints.
+/// CRC32 covers fifteen payload words in little-endian byte order. The format salt participates in the publication checksum; zero publication is invalid. Readers also validate the payload's field constraints.
 #[inline(never)]
 pub(crate) const fn seal(words: &[u32; 16]) -> u32 {
     let mut crc = u32::MAX;
@@ -145,8 +119,7 @@ const fn valid(words: &[u32; 16]) -> bool {
             || matches!(words[2], 0xFFFF_FFF1 | 0xFFFF_FFF9 | 0xFFFF_FFFD))
 }
 
-/// Runs once after BSS initialization. Copying does not validate the
-/// retained data; consumers check its publication word separately.
+/// Runs once after BSS initialization. Copying does not validate the retained data; consumers check its publication word separately.
 #[inline(never)]
 pub(crate) fn capture_previous() {
     let words = startup::take_previous_fault();
@@ -208,8 +181,7 @@ impl Mark {
         self.top.saturating_sub(self.lowest) as u32
     }
 
-    /// the bounds must refer to reset-painted stack RAM. `limit`
-    /// must exclude live stack allocations. Interrupts must be masked.
+    /// the bounds must refer to reset-painted stack RAM. `limit` must exclude live stack allocations. Interrupts must be masked.
     unsafe fn scan(&mut self, limit: usize) {
         for _ in 0..8 {
             let end = limit.min(self.lowest).min(self.top);
@@ -310,8 +282,7 @@ impl Monitor {
         }
     }
 
-    /// Runs before watchdog service. Damaged guards or a sampled stack
-    /// below the reserved margin enter the common RF-off trap.
+    /// Runs before watchdog service. Damaged guards or a sampled stack below the reserved margin enter the common RF-off trap.
     #[inline(never)]
     pub(crate) fn poll(&mut self, now: u32) {
         let mask = mcu::InterruptMask::acquire();
@@ -331,8 +302,7 @@ impl Monitor {
             self.minimum_msp = self.minimum_msp.min(pointer);
             self.main.sample_pointer(pointer);
 
-            // Stay below the observer's current allocation. The scan helpers
-            // may use their own stack, so leave additional space below MSP.
+            // Stay below the observer's current allocation. The scan helpers may use their own stack, so leave additional space below MSP.
             let scan_limit = pointer.saturating_sub(128);
             unsafe {
                 self.main.scan(scan_limit);
@@ -389,8 +359,7 @@ unsafe fn guard_matches(address: usize) -> bool {
     true
 }
 
-/// A sampled ISR stack check, not hardware overflow prevention.
-/// The hardware frame and Rust prologue already exist when this runs.
+/// A sampled ISR stack check, not hardware overflow prevention. The hardware frame and Rust prologue already exist when this runs.
 pub(crate) fn interrupt_stack_check() {
     let lower = addr_of!(__main_stack_limit) as usize;
     let upper = addr_of!(__stack_top) as usize;
@@ -403,8 +372,7 @@ pub(crate) fn interrupt_stack_check() {
     }
 }
 
-/// The caller must first stop RX, disarm TX, and ensure storage is idle.
-/// Each invocation terminates the current run and performs no Flash write.
+/// The caller must first stop RX, disarm TX, and ensure storage is idle. Each invocation terminates the current run and performs no Flash write.
 #[cold]
 #[inline(never)]
 pub(crate) fn execute(test: Test) -> ! {
@@ -436,10 +404,7 @@ pub(crate) fn execute(test: Test) -> ! {
             }
             startup::remember_software(0x6104);
 
-            // Restart through the existing entry without an MCU reset.
-            // Reset_Handler replaces MSP and never returns to these frames.
-            // Peripheral reset flags remain unchanged; this is not an
-            // alternative watchdog or an exception recovery mechanism.
+            // Restart through the existing entry without an MCU reset. Reset_Handler replaces MSP and never returns to these frames. Peripheral reset flags remain unchanged; this is not an alternative watchdog or an exception recovery mechanism.
             unsafe {
                 asm!(
                     "dsb",

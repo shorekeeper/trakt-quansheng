@@ -1,26 +1,9 @@
 //! Bounded receive qualification before a queued transmission.
-//!
-//! Dual Watch requires the advancing-sample quiet interval described below.
-//! CW instead consumes a fresh settled AUTO-gain observation with immediate
-//! conservative RSSI occupancy. Its separate poll_cw retains the fixed
-//! acquisition deadline without adding another quiet dwell after RX settles.
-//!
-//! Qualification requires a matching settled RX profile and advancing
-//! receiver sample numbers. A detected carrier rejects the attempt even
-//! when CTCSS/DCS keeps the speaker closed.
-//!
-//! At least 120 observed ticks must separate the first accepted observation
-//! from a later new sample. A gap over 100 ticks restarts the quiet interval.
-//! Repeated reads of one sample never complete qualification. Counter
-//! saturation therefore fails closed instead of authorizing stale data.
-//!
-//! The overall 1000-tick deadline is fixed at the PTT attempt. Retuning,
-//! delayed samples, and restarted quiet intervals cannot extend it.
-//! The RF owner separately checks policy, battery, calibration, cancellation,
-//! and immutable attempt parameters. This object performs no device access.
-//!
-//! These are observations of the foreground receiver, not proof that a
-//! channel will remain idle after the final sample or during transmission.
+//! Dual Watch requires the advancing-sample quiet interval described below. CW instead consumes a fresh settled AUTO-gain observation with immediate conservative RSSI occupancy. Its separate poll_cw retains the fixed acquisition deadline without adding another quiet dwell after RX settles.
+//! Qualification requires a matching settled RX profile and advancing receiver sample numbers. A detected carrier rejects the attempt even when CTCSS/DCS keeps the speaker closed.
+//! At least 120 observed ticks must separate the first accepted observation from a later new sample. A gap over 100 ticks restarts the quiet interval. Repeated reads of one sample never complete qualification. Counter saturation therefore fails closed instead of authorizing stale data.
+//! The overall 1000-tick deadline is fixed at the PTT attempt. Retuning, delayed samples, and restarted quiet intervals cannot extend it. The RF owner separately checks policy, battery, calibration, cancellation, and immutable attempt parameters. This object performs no device access.
+//! These are observations of the foreground receiver, not proof that a channel will remain idle after the final sample or during transmission.
 
 use super::time::reached;
 
@@ -43,13 +26,8 @@ impl Check {
         }
     }
 
-    /// CW caller supplies an exact settled profile with a fresh AUTO-gain
-    /// RSSI observation. Carrier includes an immediate conservative raw-RSSI
-    /// comparison supplied by Receiver, not only delayed SQL opening.
-    ///
-    /// No additional continuous-quiet interval is imposed here. The fixed
-    /// acquisition deadline still applies while waiting for RX restoration.
-    /// Dual Watch retains poll and its independent 120-tick quiet interval.
+    /// CW caller supplies an exact settled profile with a fresh AUTO-gain RSSI observation. Carrier includes an immediate conservative raw-RSSI comparison supplied by Receiver, not only delayed SQL opening.
+    /// No additional continuous-quiet interval is imposed here. The fixed acquisition deadline still applies while waiting for RX restoration. Dual Watch retains poll and its independent 120-tick quiet interval.
     #[cfg(feature = "cw")]
     pub(crate) const fn poll_cw(
         &self,
@@ -68,10 +46,7 @@ impl Check {
         }
     }
 
-    /// VOX consumes a fresh exact selected-RX observation. Receiver supplies
-    /// immediate occupancy from its complete closing-threshold conditions
-    /// as well as established SQL. No extra continuous-quiet dwell is added.
-    /// The original fixed acquisition deadline still bounds restoration.
+    /// VOX consumes a fresh exact selected-RX observation. Receiver supplies immediate occupancy from its complete closing-threshold conditions as well as established SQL. No extra continuous-quiet dwell is added. The original fixed acquisition deadline still bounds restoration.
     pub(crate) const fn poll_vox(
         &self,
         now: u32,

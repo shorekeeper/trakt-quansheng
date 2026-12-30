@@ -1,22 +1,8 @@
 //! Saved autosave, scan, and Spectrum preferences.
-//!
-//! Snapshot words 96..107 store autosave mode, dwell, hold, resume policy,
-//! scan bounds and direction, skipped channels, and Spectrum settings.
-//! Validation rejects unknown modes, invalid ranges, and oversized masks.
-//!
-//! Defaults are applied when an admitted record has no assigned preference
-//! fields. Loading performs no migration write. Spectrum preferences remain
-//! validated and serialized even when its runtime module is absent, so a
-//! composition change does not erase them. Reset RAM selects defaults.
-//!
-//! Autosave waits at least 2000 ticks after a settings interaction and keeps
-//! a 30000-tick cooldown after an automatic attempt. A failed automatic Save
-//! blocks further automatic attempts until a validated Load or successful
-//! Save establishes a usable state. This is scheduling policy, not a retry
-//! mechanism inside the Flash driver.
-//!
-//! Spectrum thresholds are independent of normal carrier SQL. They describe
-//! raw sequential observations, not calibrated power or spectral measurements.
+//! Snapshot words 96..107 store autosave mode, dwell, hold, resume policy, scan bounds and direction, skipped channels, and Spectrum settings. Validation rejects unknown modes, invalid ranges, and oversized masks.
+//! Defaults are applied when an admitted record has no assigned preference fields. Loading performs no migration write. Spectrum preferences remain validated and serialized even when its runtime module is absent, so a composition change does not erase them. Reset RAM selects defaults.
+//! Autosave waits at least 2000 ticks after a settings interaction and keeps a 30000-tick cooldown after an automatic attempt. A failed automatic Save blocks further automatic attempts until a validated Load or successful Save establishes a usable state. This is scheduling policy, not a retry mechanism inside the Flash driver.
+//! Spectrum thresholds are independent of normal carrier SQL. They describe raw sequential observations, not calibrated power or spectral measurements.
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Preferences {
@@ -67,7 +53,7 @@ impl Preferences {
             && lower_band != 0
             && lower_band == upper_band
             && self.lower < self.upper
-            && self.spectrum_step <= 2
+            && crate::steps::hz(self.spectrum_step as u32) != 0
             && self.spectrum_rssi <= 511
             && self.spectrum_noise <= 127
     }
@@ -120,7 +106,7 @@ impl Preferences {
             || words[99] > 2
             || words[102] > 1
             || words[103] > 65535
-            || words[104] > 2
+            || crate::steps::hz(words[104]) == 0
             || words[105] > 511
             || words[106] > 127
             || words[107] > 1
@@ -181,9 +167,7 @@ impl Autosave {
         self.failed = true;
     }
 
-    /// No automatic retry follows an error. A recent settings interaction
-    /// postpones saving, and every attempted automatic write starts the
-    /// thirty-second cooldown even if the driver later rejects it.
+    /// No automatic retry follows an error. A recent settings interaction postpones saving, and every attempted automatic write starts the thirty-second cooldown even if the driver later rejects it.
     pub(crate) const fn due(
         &self,
         now: u32,

@@ -1,18 +1,7 @@
 //! Transmit-only CTCSS programming under the transmitter's RF ownership.
-//!
-//! The admitted values use the BK4829 reference port's CTC1 conversion.
-//! Input is tenths of a hertz; the rounded word is
-//! (value * 206488 + 50000) / 100000 and fits REG_07's thirteen-bit field.
-//! REG_51 is 9040 for CTCSS: enable, analog mode, and gain code 64.
-//! The gain code is not a measured deviation or a microphone gain setting.
-//!
-//! Configure runs while PA is disabled, at the existing subaudio setup
-//! position. Off writes only REG_51 zero. REG_07 is multiplexed, so this
-//! module does not invent a simple frequency-word readback contract.
-//! The transmitter checks REG_51 with its other tuning controls.
-//!
-//! CTCSS remains configured through Roger. Shutdown removes PA first and
-//! then disables REG_51. No reverse burst or additional RF tail is generated.
+//! The admitted values use the BK4829 reference port's CTC1 conversion. Input is tenths of a hertz; the rounded word is (value * 206488 + 50000) / 100000 and fits REG_07's thirteen-bit field. REG_51 is 9040 for CTCSS: enable, analog mode, and gain code 64. The gain code is not a measured deviation or a microphone gain setting.
+//! Configure runs while PA is disabled, at the existing subaudio setup position. Off writes only REG_51 zero. REG_07 is multiplexed, so this module does not invent a simple frequency-word readback contract. The transmitter checks REG_51 with its other tuning controls.
+//! CTCSS remains configured through Roger. Shutdown removes PA first and then disables REG_51. No reverse burst or additional RF tail is generated.
 
 use super::write;
 
@@ -36,8 +25,7 @@ pub(super) fn configure(value: u16) -> Result<(), u32> {
     Ok(())
 }
 
-/// TX uses one checked selector. Analog RX callers continue using configure
-/// and control above, so adding DCS cannot change their detector setup.
+/// TX uses one checked selector. Analog RX callers continue using configure and control above, so adding DCS cannot change their detector setup.
 pub(super) const fn tx_control(value: u16) -> u16 {
     if crate::dcs::decode(value).is_some() { 0xA033 } else { control(value) }
 }
@@ -54,11 +42,7 @@ const fn dcs_setup(value: u16) -> Option<[u16; 4]> {
     }
 }
 
-/// Follows the BK4829 reference port's actual register values rather than
-/// the conflicting polarity comment beside REG_51. Normal and inverted
-/// selections keep A033; inversion is applied once to the payload word.
-/// REG_07 and REG_08 are multiplexed, so no simple readback is assumed.
-/// The caller has already parked RX and has not yet admitted PA drive.
+/// Follows the BK4829 reference port's actual register values rather than the conflicting polarity comment beside REG_51. Normal and inverted selections keep A033; inversion is applied once to the payload word. REG_07 and REG_08 are multiplexed, so no simple readback is assumed. The caller has already parked RX and has not yet admitted PA drive.
 pub(super) fn configure_tx(value: u16) -> Result<(), u32> {
     if !crate::tx_signal::valid(value as u32) {
         return Err(0x700D);

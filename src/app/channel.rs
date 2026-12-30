@@ -1,21 +1,7 @@
 //! Detached channel draft with explicit RAM application.
-//!
-//! The editor owns a copy of one checked channel. Name and frequency subviews
-//! retain a field-entry snapshot, so Exit discards that subview's changes.
-//! Exit from the profile list discards the complete draft.
-//!
-//! Apply returns the checked draft and its original slot. The caller changes
-//! the RAM bank only then; no editing event writes Flash or retunes RF.
-//! Mode and step cycle within the draft, and cannot create arbitrary values.
-//!
-//! Names occupy eight printable ASCII bytes padded with spaces. Up and Down
-//! select a character; F advances and Star moves back. Digits insert directly.
-//! Unsupported imported punctuation remains intact until that cell is edited.
-//! Frequency input accepts six or seven kHz digits automatically when complete
-//! and admitted. The current frequency chooses the initial length; F on an
-//! empty field switches it. Acceptance returns to the profile list without
-//! applying the channel to RAM. F otherwise deletes a digit. A digit after
-//! a rejected complete value starts over; EXIT retains field cancellation.
+//! The editor owns a copy of one checked channel. Name and frequency subviews retain a field-entry snapshot, so Exit discards that subview's changes. Exit from the profile list discards the complete draft.
+//! Apply returns the checked draft and its original slot. The caller changes the RAM bank only then; no editing event writes Flash or retunes RF. Mode and step cycle within the draft, and cannot create arbitrary values.
+//! Names occupy eight printable ASCII bytes padded with spaces. Up and Down select a character; F advances and Star moves back. Digits insert directly. Unsupported imported punctuation remains intact until that cell is edited. Frequency input accepts eight or nine digits at ten-hertz precision. Menu may accept a shorter integer-kHz prefix with zero-filled remaining positions. F on an empty field switches the MHz width; otherwise it deletes one digit. Acceptance updates only the detached draft. A digit after a rejected full field restarts input. EXIT cancels it.
 
 use super::operation::{Channel, Tune};
 use crate::drivers::{
@@ -102,8 +88,7 @@ impl Editor {
         }
     }
 
-    /// Accept only this detached field. The live bank remains unchanged
-    /// until Apply RAM returns the complete checked channel.
+    /// Accept only this detached field. The live bank remains unchanged until Apply RAM returns the complete checked channel.
     const fn accept_frequency(&mut self) -> Option<Effect> {
         let frequency = match crate::frequency_entry::hertz(
             self.input, self.digits, self.wide,
@@ -121,13 +106,24 @@ impl Editor {
         None
     }
 
-    // Runtime field editing stays separate from Panel dispatch.
+    /// The nested draft determines which body owns both input and drawing. Construction of another draft does not execute that editor body. The resident foreground owner loads it after this call returns.
+    #[cfg(feature = "editor-overlay")]
+    pub(super) const fn image(&self) -> u8 {
+        if self.signal_editor.is_some() {
+            super::overlay::SIGNAL
+        } else if self.route_editor.is_some() {
+            super::overlay::ROUTE
+        } else {
+            super::overlay::CHANNEL
+        }
+    }
+
+    /// Resident input dispatch selects exactly one editor for this event. A nested editor returns to resident code before its result changes the active draft. No Channel code frame remains below a Route or Signal invocation. The next event observes the resulting selection.
     #[inline(never)]
     pub(super) const fn key(&mut self, event: Event) -> Option<Effect> {
         if !matches!(event.edge, Edge::Down | Edge::Repeat) {
             return None;
         }
-        let down = matches!(event.edge, Edge::Down);
 
         if let Some(editor) = self.signal_editor.as_mut() {
             match editor.key(event) {
@@ -159,6 +155,15 @@ impl Editor {
             }
             return None;
         }
+
+        self.channel_key(event)
+    }
+
+    /// Only the channel list, name field, and frequency field execute here. Opening a nested editor constructs its resident draft and returns. Its input and rendering entries are selected by resident dispatch.
+    #[link_section = ".text.trakt_editor_channel_key"]
+    #[inline(never)]
+    const fn channel_key(&mut self, event: Event) -> Option<Effect> {
+        let down = matches!(event.edge, Edge::Down);
 
         if matches!(event.key, Key::Exit) && down {
             if matches!(self.mode, Mode::List) {
@@ -243,11 +248,10 @@ impl Editor {
                             self.draft.tune.narrow = flags & 1 != 0;
                             self.draft.tune.am = flags & 2 != 0;
                         }
-                        3 => self.draft.tune.step = match self.draft.tune.step {
-                            12_500 => 25_000,
-                            25_000 => 100_000,
-                            _ => 12_500,
-                        },
+                        3 => {
+                            self.draft.tune.step =
+                                crate::steps::next(self.draft.tune.step);
+                        }
                         4 => {
                             self.route_editor = Some(super::tx_route::Editor::new(
                                 self.draft.tune.frequency,
@@ -276,11 +280,11 @@ impl Editor {
         None
     }
 
-    fn preview(&self) -> [u8; 8] {
+    fn preview(&self) -> [u8; 10] {
         crate::frequency_entry::preview(self.input, self.digits, self.wide)
     }
 
-    // Channel draft composition uses the caller-owned framebuffer.
+    /// Resident composition dispatch mirrors input ownership. A nested renderer never executes through the channel placement section. All three renderers borrow the same resident framebuffer.
     #[inline(never)]
     pub(super) fn render(&self, frame: &mut Frame) {
         if let Some(editor) = self.signal_editor.as_ref() {
@@ -293,9 +297,22 @@ impl Editor {
             editor.render(frame);
             return;
         }
+
+        self.channel_render(frame);
+    }
+
+    /// Compose the channel draft without entering another editor. Text, cursor, and numeric fields remain owned by the resident draft.
+    #[link_section = ".text.trakt_editor_channel_render"]
+    #[inline(never)]
+    fn channel_render(&self, frame: &mut Frame) {
         frame.clear();
         frame.text(2, 0, b"CHANNEL EDIT");
-        widgets::number(frame, 92, 1, self.slot as u32 + 1, Size::Small);
+        widgets::number(frame, 78, 1, self.slot as u32 + 1, Size::Small);
+
+        if let Some(label) = super::grid::label(self.draft.tune.frequency) {
+            frame.text_size(104, 1, &label, Size::Small);
+        }
+
         frame.fill(0, 8, 128, 1, true);
 
         match self.mode {
@@ -308,9 +325,9 @@ impl Editor {
                 frame.text_size(2, 58, b"MENU ACCEPT / EXIT CANCEL", Size::Small);
             }
             Mode::Frequency => {
-                frame.text_size(10, 18, &self.preview(), Size::Large);
+                frame.text_size(4, 18, &self.preview(), Size::Large);
                 frame.text_size(2, 43, if self.invalid {
-                    if self.digits < crate::frequency_entry::count(self.wide) {
+                    if self.digits < crate::frequency_entry::count(self.wide) - 2 {
                         crate::frequency_entry::required(self.wide)
                     } else {
                         b"REFUSE: RX OUT OF RANGE"
@@ -321,7 +338,7 @@ impl Editor {
                 frame.text_size(2, 50, if self.invalid && self.digits == crate::frequency_entry::count(self.wide) {
                     b"F DELETE / DIGIT RESTART"
                 } else {
-                    b"F DELETE / EMPTY F: 6 OR 7"
+                    b"F DELETE / EMPTY F: 8 OR 9"
                 }, Size::Small);
                 frame.text_size(2, 58, b"EXIT CANCELS THIS FIELD", Size::Small);
             }
@@ -340,8 +357,9 @@ impl Editor {
                             frame, 70, y, self.draft.tune.frequency, Size::Small,
                         ),
                         2 => frame.text_size(90, y, self.draft.tune.name(), Size::Small),
-                        3 => widgets::number(
-                            frame, 90, y, self.draft.tune.step, Size::Small,
+                        3 => frame.text_size(
+                            90, y, crate::steps::name(self.draft.tune.step),
+                            Size::Small,
                         ),
                         4 => frame.text_size(70, y, self.draft.transmit.name(), Size::Small),
                         5 => frame.text_size(90, y, &crate::tx_signal::text(self.draft.tx_signal), Size::Small),
@@ -393,7 +411,10 @@ const _: () = {
 
     assert!(editor.key(press(Key::Down)).is_none());
     assert!(editor.key(press(Key::Menu)).is_none());
-    let digits = [Key::Four, Key::Three, Key::Three, Key::Five, Key::Zero, Key::Zero];
+    let digits = [
+        Key::Four, Key::Three, Key::Three, Key::Five,
+        Key::Zero, Key::Zero, Key::Zero, Key::Zero,
+    ];
     let mut index = 0;
     while index < digits.len() {
         assert!(editor.key(press(digits[index])).is_none());
@@ -407,7 +428,15 @@ const _: () = {
     assert!(editor.draft.tune.narrow);
     assert!(editor.key(press(Key::Down)).is_none());
     assert!(editor.key(press(Key::Menu)).is_none());
-    assert!(editor.draft.tune.step == 25_000);
+    assert!(editor.draft.tune.step == 15_000);
+
+    let mut step_index = 1;
+    while step_index < crate::steps::COUNT {
+        assert!(editor.key(press(Key::Menu)).is_none());
+        step_index += 1;
+    }
+
+    assert!(editor.draft.tune.step == 12_500);
     editor.selected = 5;
 
     assert!(editor.key(press(Key::Menu)).is_none());
@@ -443,8 +472,7 @@ const _: () = {
     assert!(original.tune.frequency == 145_500_000);
     assert!(original.name[0] == b' ');
 
-    // Six digits can select the upper interval below 1000 MHz.
-    // The final digit accepts the field but does not apply the channel.
+    // Six digits retain an editable integer-kHz prefix. Explicit Menu confirmation accepts the field without applying the channel.
     let mut upper_six = Editor::new(0, original);
     upper_six.selected = 1;
     assert!(upper_six.key(press(Key::Menu)).is_none());
@@ -457,6 +485,8 @@ const _: () = {
         }
         index += 1;
     }
+    assert!(matches!(upper_six.mode, Mode::Frequency));
+    assert!(upper_six.key(press(Key::Menu)).is_none());
     assert!(matches!(upper_six.mode, Mode::List));
     assert!(!upper_six.invalid);
     assert!(upper_six.draft.tune.frequency == 999_999_000);
@@ -464,15 +494,14 @@ const _: () = {
         upper_six.key(press(Key::Exit)), Some(Effect::Cancel),
     ));
 
-    // 777.777 MHz is inside the excluded interval. Refusal retains the
-    // candidate for deletion or restart without changing the draft frequency.
+    // 777.777 MHz is inside the excluded interval. Refusal retains the candidate for deletion or restart without changing the draft frequency.
     let mut invalid = Editor::new(0, original);
     invalid.selected = 1;
     assert!(invalid.key(press(Key::Menu)).is_none());
     index = 0;
-    while index < 6 {
+    while index < 8 {
         let effect = invalid.key(press(Key::Seven));
-        if index == 5 {
+        if index == 7 {
             assert!(matches!(effect, Some(Effect::Refuse)));
         } else {
             assert!(effect.is_none());
@@ -481,16 +510,80 @@ const _: () = {
     }
     assert!(matches!(invalid.key(press(Key::Menu)), Some(Effect::Refuse)));
     assert!(invalid.invalid);
-    assert!(invalid.input == 777777 && invalid.digits == 6);
+    assert!(invalid.input == 77777777 && invalid.digits == 8);
     assert!(invalid.draft.tune.frequency == original.tune.frequency);
     assert!(invalid.key(press(Key::F)).is_none());
-    assert!(invalid.digits == 5 && invalid.input == 77777);
+    assert!(invalid.digits == 7 && invalid.input == 7777777);
     assert!(matches!(invalid.key(press(Key::Zero)), Some(Effect::Refuse)));
     assert!(invalid.key(press(Key::One)).is_none());
     assert!(invalid.digits == 1 && invalid.input == 1);
     assert!(invalid.draft.tune.frequency == original.tune.frequency);
     assert!(invalid.key(press(Key::Exit)).is_none());
     assert!(matches!(invalid.key(press(Key::Exit)), Some(Effect::Cancel)));
+
+    // Nested dispatch must consume a complete event before returning to Channel. In particular, EXIT cannot cancel both drafts at once.
+    let mut nested = Editor::new(0, original);
+    nested.selected = 4;
+
+    assert!(nested.key(press(Key::Menu)).is_none());
+    assert!(nested.route_editor.is_some());
+    assert!(nested.signal_editor.is_none());
+    assert!(nested.key(press(Key::Exit)).is_none());
+    assert!(nested.route_editor.is_none());
+    assert!(nested.selected == 4);
+
+    nested.selected = 5;
+    assert!(nested.key(press(Key::Menu)).is_none());
+    assert!(nested.signal_editor.is_some());
+    assert!(nested.route_editor.is_none());
+    assert!(nested.key(press(Key::Exit)).is_none());
+    assert!(nested.signal_editor.is_none());
+    assert!(nested.draft.tx_signal == original.tx_signal);
+
+    nested.selected = 6;
+    assert!(nested.key(press(Key::Menu)).is_none());
+    assert!(nested.signal_editor.is_some());
+    assert!(nested.key(press(Key::Exit)).is_none());
+    assert!(nested.signal_editor.is_none());
+    assert!(nested.draft.rx_signal == original.rx_signal);
+
+    assert!(matches!(
+        nested.key(press(Key::Exit)), Some(Effect::Cancel),
+    ));
+
+    let mut pmr = Editor::new(0, original);
+    pmr.selected = 1;
+    assert!(pmr.key(press(Key::Menu)).is_none());
+
+    let digits = [
+        Key::Four, Key::Four, Key::Six, Key::Zero,
+        Key::Eight, Key::One, Key::Two, Key::Five,
+    ];
+
+    index = 0;
+    while index < digits.len() {
+        assert!(pmr.key(press(digits[index])).is_none());
+
+        if index < 7 {
+            assert!(matches!(pmr.mode, Mode::Frequency));
+            assert!(pmr.draft.tune.frequency == original.tune.frequency);
+        }
+
+        index += 1;
+    }
+
+    assert!(matches!(pmr.mode, Mode::List));
+    assert!(pmr.draft.tune.frequency == 446_081_250);
+
+    let mut bytes = [0u8; 20];
+    assert!(pmr.draft.encode(&mut bytes));
+
+    let decoded = match Channel::decode(&bytes, 10) {
+        Some(Some(value)) => value,
+        _ => panic!("exact memory frequency rejected"),
+    };
+
+    assert!(decoded.tune.frequency == 446_081_250);
 
     let mut held = Editor::new(0, original);
     let repeated_menu = Event { key: Key::Menu, edge: Edge::Repeat };
@@ -520,6 +613,8 @@ const _: () = {
         assert!(editor.key(press(digits[index])).is_none());
         index += 1;
     }
+    assert!(matches!(editor.mode, Mode::Frequency));
+    assert!(editor.key(press(Key::Menu)).is_none());
     assert!(matches!(editor.mode, Mode::List));
     assert!(editor.draft.tune.frequency == 1_300_000_000);
     assert!(original.tune.frequency == 433_500_000);

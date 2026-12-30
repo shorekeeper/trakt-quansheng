@@ -1,14 +1,6 @@
 //! Traditional multi-tap ASCII input without text-buffer ownership.
-//!
-//! Repeated presses of one digit within 800 observed ticks select the next
-//! character of that key. Another digit or an expired interval requests the
-//! next text position. The first press after clear uses the current position.
-//! The caller owns cursor bounds, text mutation, deletion, and RF admission.
-//!
-//! Characters are uppercase because the display font folds lowercase.
-//! Digits are included in each key cycle. Zero selects space or zero; One
-//! provides punctuation. No dictionary, allocation, or periodic task exists.
-//! clear terminates the current cycle without changing committed text.
+//! Repeated presses of one digit within 800 observed ticks select the next character of that key. Another digit or an expired interval requests the next text position. The first press after clear uses the current position. The caller owns cursor bounds, text mutation, deletion, and RF admission.
+//! Characters are uppercase because the display font folds lowercase. Digits are included in each key cycle. Zero selects space or zero; One provides punctuation. No dictionary, allocation, or periodic task exists. clear terminates the current cycle without changing committed text.
 
 pub(super) struct Input {
     digit: u8,
@@ -42,9 +34,7 @@ impl Input {
         self.active = false;
     }
 
-    /// Returns (advance cursor, selected byte). Invalid digits change no
-    /// state. A selected byte is immediately part of the caller's draft;
-    /// no later timeout callback is required to commit it.
+    /// Returns (advance cursor, selected byte). Invalid digits change no state. A selected byte is immediately part of the caller's draft; no later timeout callback is required to commit it.
     pub(super) const fn press(&mut self, digit: u8, now: u32) -> Option<(bool, u8)> {
         let characters = alphabet(digit);
         if characters.is_empty() {

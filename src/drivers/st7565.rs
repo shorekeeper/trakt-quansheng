@@ -1,16 +1,7 @@
 //! LCD initialization and full-frame transmission.
-//!
-//! Each page begins at controller column four, followed by 128 bytes.
-//! All eight pages are written before display-on and backlight-on.
-//! The power sequence uses 2B, 2E, and four 2F commands with fixed delays.
-//! No hardware reset pin or display readback is assumed.
-//!
-//! A pump performs at most 64 transport steps. A frame has a 1000-tick
-//! deadline in addition to the transport's byte deadline. Failure releases
-//! CS, disables SPI, turns off the backlight, and is not retried.
-//!
-//! TRAKT_DISPLAY reports completed wire operations and elapsed tick counts.
-//! Successful SPI transfers do not prove that the LCD accepted their data.
+//! Each page begins at controller column four, followed by 128 bytes. All eight pages are written before display-on and backlight-on. The power sequence uses 2B, 2E, and four 2F commands with fixed delays. No hardware reset pin or display readback is assumed.
+//! A pump performs at most 64 transport steps. A frame has a 1000-tick deadline in addition to the transport's byte deadline. Failure releases CS, disables SPI, turns off the backlight, and is not retried.
+//! TRAKT_DISPLAY reports completed wire operations and elapsed tick counts. Successful SPI transfers do not prove that the LCD accepted their data.
 
 
 
@@ -136,8 +127,7 @@ impl Sequence {
         }
     }
 
-    /// Bit zero reports a completed frame; bit one reports completion of
-    /// initialization, including the final display-on command.
+    /// Bit zero reports a completed frame; bit one reports completion of initialization, including the final display-on command.
     const fn complete(&mut self) -> u32 {
         match self.phase {
             Phase::Script => {
@@ -212,9 +202,7 @@ pub(crate) struct Display {
 
 impl Display {
     /// Takes ownership of SPI1, PA5, PA7, PA6, PB2, and PF8.
-    ///
-    /// these pins must belong to this foreground driver and their
-    /// GPIO clocks must be available. No second display may use SPI1.
+    /// these pins must belong to this foreground driver and their GPIO clocks must be available. No second display may use SPI1.
     pub(crate) unsafe fn initialize(pclk: u32) -> Option<Self> {
         unsafe {
             mcu::output(mcu::GPIO_B, 2, true);
@@ -278,8 +266,7 @@ impl Display {
         self.last_error = error;
     }
 
-    /// The caller must keep the frame unchanged until ready becomes true.
-    /// A failed display remains unavailable and accepts no further frames.
+    /// The caller must keep the frame unchanged until ready becomes true. A failed display remains unavailable and accepts no further frames.
     pub(crate) fn pump(&mut self, now: u32, frame: &Frame) {
         if matches!(self.sequence.phase, Phase::Dead) {
             return;

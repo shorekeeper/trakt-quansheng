@@ -1,17 +1,7 @@
 //! One foreground input poll with explicit UI dispatch admission.
-//!
-//! Hardware filters are polled even when UI dispatch is blocked, so PTT
-//! continues to update independently of navigation. Blocked events are
-//! discarded rather than replayed onto a later screen.
-//!
-//! Boot presentation, boot audio, and busy storage exclude panel events.
-//! An engaged transmitter admits only a fresh EXIT Down. Panel changes its
-//! request; the following RF task performs transmitter cancellation.
-//! PTT filtering and admission do not depend on a panel key handler.
-//!
-//! UI feedback is not a dispatch lock. Keys can change presentation or cause
-//! playback cancellation through the RF/audio task. Any observed event asks
-//! for redraw, including an event that was not admitted to the panel.
+//! Hardware filters are polled even when UI dispatch is blocked, so PTT continues to update independently of navigation. Blocked events are discarded rather than replayed onto a later screen.
+//! Boot presentation, boot audio, and busy storage exclude panel events. An engaged transmitter admits only a fresh EXIT Down. Panel changes its request; the following RF task performs transmitter cancellation. PTT filtering and admission do not depend on a panel key handler.
+//! UI feedback is not a dispatch lock. Keys can change presentation or cause playback cancellation through the RF/audio task. Any observed event asks for redraw, including an event that was not admitted to the panel.
 
 use super::panel::Panel;
 use crate::drivers::keyboard::{Edge, Event, Input, Key};
@@ -33,8 +23,7 @@ impl Gate {
     }
 }
 
-/// Polls the existing four-event input batch exactly once. The caller
-/// snapshots admission before this call and services RF after dispatch.
+/// Polls the existing four-event input batch exactly once. The caller snapshots admission before this call and services RF after dispatch.
 #[inline(never)]
 pub(super) fn poll(
     now: u32,

@@ -102,10 +102,7 @@ function Prepare-TraktVersion {
 
     $source = @"
 //! Build identity displayed by boot presentation and About.
-//!
-//! The build command reserves this identity before compilation. Failed
-//! builds retain their reserved number. Explicit ignore-increment selects
-//! the current identity without allocating another number.
+//! The build command reserves this identity before compilation. Failed builds retain their reserved number. Explicit ignore-increment selects the current identity without allocating another number.
 
 pub(crate) const VERSION: &[u8] = b"$($text.Version)";
 pub(crate) const LABEL: &[u8] = b"$($text.Label)";
@@ -122,7 +119,7 @@ function Read-TraktBuildOptions {
     param(
         [string[]]$Arguments,
         [string]$DefaultProfile = 'dev',
-        [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw', 'cw-debug', 'all')][string]$DefaultVariant = 'full'
+        [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw-id', 'cw-local', 'cw', 'cw-debug', 'all')][string]$DefaultVariant = 'full'
     )
 
     $remaining = [System.Collections.Generic.List[string]]::new()
@@ -216,7 +213,7 @@ function Invoke-TraktFirmwareGate {
     param(
         [string]$Assign = '',
         [switch]$IgnoreIncrement,
-        [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw', 'cw-debug', 'all')][string]$Variant = 'all'
+        [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw-id', 'cw-local', 'cw', 'cw-debug', 'all')][string]$Variant = 'all'
     )
 
     $owner = Start-TraktBuildUi -Label 'firmware' `
@@ -231,26 +228,34 @@ function Invoke-TraktFirmwareGate {
         Exit-TraktBuildStep -Detail "$($identity.Version) | $($identity.Label)"
 
         $result = & {
-            $variants = if ($Variant -ceq 'all') {
-                @(Get-TraktVariantNames)
-            } else {
-                @($Variant)
-            }
+            $plan = @(Get-TraktFirmwarePlan $Variant)
             $output = [System.Collections.Generic.List[string]]::new()
             $passed = 0
 
-            foreach ($selected in $variants) {
-                foreach ($profile in @('dev', 'release')) {
-                    $build = Invoke-TraktBuild -Profile $profile -Variant $selected -Brief
-                    foreach ($line in $build.Output) { $output.Add($line) }
-                    $passed += $build.Passed
+            if ($Variant -ceq 'all') {
+                $notice = 'Matrix: check only for fsk-debug, cw-debug and cw-id; remaining variants require release images.'
+                $output.Add($notice)
+                Write-Host $notice -ForegroundColor DarkGray
+            }
 
-                    if ($build.ExitCode -ne 0) {
-                        return (New-TraktResult -ExitCode $build.ExitCode `
-                            -Status $build.Status -Passed $passed -Failed $build.Failed `
-                            -Output $output.ToArray())
-                    }
+            foreach ($entry in $plan) {
+                $build = Invoke-TraktBuild `
+                    -Profile $entry.Profile `
+                    -Variant $entry.Variant `
+                    -CheckOnly:($entry.CheckOnly) `
+                    -Brief
+
+                foreach ($line in $build.Output) {
+                    $output.Add($line)
                 }
+
+                if ($build.ExitCode -ne 0) {
+                    return (New-TraktResult -ExitCode $build.ExitCode `
+                        -Status $build.Status -Passed $passed `
+                        -Failed $build.Failed -Output $output.ToArray())
+                }
+
+                $passed++
             }
 
             return (New-TraktResult -Passed $passed -Output $output.ToArray())

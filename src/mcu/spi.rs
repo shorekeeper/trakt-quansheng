@@ -1,17 +1,7 @@
 //! Board SPI byte transfers: mode 3, MSB first, PCLK divided by 64.
-//!
-//! The two constructors configure only the LCD and external-flash wiring.
-//! Register bases remain private; this is not a general SPI interface.
-//!
-//! Each byte passes through TX availability, RX completion, and bus drain.
-//! RX is consumed even though the display returns no useful data. A0 and
-//! chip select may change only after the final drain reports completion.
-//!
-//! Polling performs one status read and at most one data-register access.
-//! Each blocked stage has a five-tick deadline. Ready flags are checked
-//! before timeout, so delayed foreground service can consume an already
-//! completed operation. Progress starts a fresh deadline for the next stage.
-//! Request deadlines remain separate. All bounds require a running SysTick.
+//! The two constructors configure only the LCD and external-flash wiring. Register bases remain private; this is not a general SPI interface.
+//! Each byte passes through TX availability, RX completion, and bus drain. RX is consumed even though the display returns no useful data. A0 and chip select may change only after the final drain reports completion.
+//! Polling performs one status read and at most one data-register access. Each blocked stage has a five-tick deadline. Ready flags are checked before timeout, so delayed foreground service can consume an already completed operation. Progress starts a fresh deadline for the next stage. Request deadlines remain separate. All bounds require a running SysTick.
 
 use core::ptr::{read_volatile, write_volatile};
 
@@ -99,9 +89,7 @@ pub(crate) struct Spi {
 
 impl Spi {
     /// Configures PA5 and PA7 and resets SPI1.
-    ///
-    /// the caller owns SPI1 and these pins, has released LCD CS,
-    /// and will keep PCLK unchanged while this transport is used.
+    /// the caller owns SPI1 and these pins, has released LCD CS, and will keep PCLK unchanged while this transport is used.
     pub(crate) unsafe fn initialize(pclk: u32) -> Option<Self> {
         if !(1_000_000..=72_000_000).contains(&pclk) {
             return None;
@@ -145,9 +133,7 @@ impl Spi {
     }
 
     /// Configures SPI2: PA0 AF8 clock, PA1 AF9 MOSI, PA2 AF9 MISO.
-    ///
-    /// the caller owns SPI2 and PA0..PA3. Flash CS must remain
-    /// released during configuration, and PCLK must remain unchanged.
+    /// the caller owns SPI2 and PA0..PA3. Flash CS must remain released during configuration, and PCLK must remain unchanged.
     pub(crate) unsafe fn initialize_flash(pclk: u32) -> Option<Self> {
         if !(1_000_000..=72_000_000).contains(&pclk) {
             return None;

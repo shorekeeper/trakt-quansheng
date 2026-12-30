@@ -1,56 +1,12 @@
 //! Status and text-message application over the existing FSK owner.
-//!
-//! F cycles Status, Inbox, and Compose. Status retains selectors 1..6 and
-//! normal Menu/Exit return. Inbox arrows select arrival-ordered messages;
-//! Zero clears the RAM inbox. Menu on a populated inbox opens a reply with
-//! its sender as destination and an empty draft; Menu on an empty inbox
-//! returns Home. Compose Menu selects local address, destination, or text.
-//! Arrows change the selected value. Address digits form a detached three-
-//! digit candidate, accepted automatically when complete. Local address is
-//! 1..999; destination 0..999, where zero means broadcast. Partial address
-//! input and rejected local zero block sending without changing an address.
-//!
-//! Text contains at most 52 printable ASCII bytes. Arrows cycle characters,
-//! digits insert directly. Star release advances the cursor; holding Star
-//! moves backward. Side2 release deletes the current character; holding
-//! Side2 clears the draft. Two Small rows display 26 cells each. Cursor motion
-//! does not append text; editing the cell immediately after the current text
-//! extends it. Unsupported received punctuation is displayed as supplied.
-//!
-//! PTT transmission remains the existing admitted voice attempt followed by
-//! one packet on normal release. Compose supplies a checked immutable message;
-//! Status supplies its existing selector. Inbox has no transmit admission.
-//! Releasing PTT during setup produces no packet. No UI key bypasses TX
-//! policy, calibration, battery, carrier qualification, or the original TOT.
-//!
-//! Observation of the packet tail followed by error-free local completion
-//! marks Sent. It does not mean peer delivery. A new sequence is assigned
-//! after that completion. An unchanged failed attempt retains its sequence
-//! for a retry, but editing after any attempted transmission allocates a new
-//! one. A reply also allocates a new sequence. Sequence wraps from 65535 to
-//! one, never zero. This avoids treating revised text as a retained duplicate.
-//!
-//! The inbox accepts local and broadcast messages and suppresses retained
-//! sender/sequence duplicates. It owns four bounded entries and no framebuffer.
-//! Addresses, draft, inbox, and sequence are volatile. No Flash write occurs.
-//!
-//! ACK On requests confirmation for addressed messages and permits automatic
-//! responses to explicit requests addressed to the current local ID. Broadcast
-//! never requests a response. Inbox duplicates may request another Ack because
-//! the previous response may have been lost.
-//!
-//! One Ack waits for RF admission for at most 2500 observed ticks. Another
-//! request cannot overwrite that slot. Once acquired, it remains immutable
-//! until the transmitter reports completion or cancellation. The RF owner
-//! supplies a separate permission and performs quiet acquisition, policy,
-//! calibration, battery, MIC exclusion, and complete RF-off verification.
-//! Physical PTT cancels the automatic response and requires normal release
-//! before another attempt. No fake PTT edge is supplied.
-//!
-//! Manual local completion starts an exact three-second AckWait when the
-//! captured message requested it. CONFIRMED means a matching software packet
-//! was received, not authenticated peer identity. No automatic message retry
-//! is scheduled. ACK selection remains volatile like the addresses.
+//! F cycles Status, Inbox, and Compose. Status retains selectors 1..6 and normal Menu/Exit return. Inbox arrows select arrival-ordered messages; Zero clears the RAM inbox. Menu on a populated inbox opens a reply with its sender as destination and an empty draft; Menu on an empty inbox returns Home. Compose Menu selects local address, destination, or text. Arrows change the selected value. Address digits form a detached three- digit candidate, accepted automatically when complete. Local address is 1..999; destination 0..999, where zero means broadcast. Partial address input and rejected local zero block sending without changing an address.
+//! Text contains at most 52 printable ASCII bytes. Arrows cycle characters, digits insert directly. Star release advances the cursor; holding Star moves backward. Side2 release deletes the current character; holding Side2 clears the draft. Two Small rows display 26 cells each. Cursor motion does not append text; editing the cell immediately after the current text extends it. Unsupported received punctuation is displayed as supplied.
+//! PTT transmission remains the existing admitted voice attempt followed by one packet on normal release. Compose supplies a checked immutable message; Status supplies its existing selector. Inbox has no transmit admission. Releasing PTT during setup produces no packet. No UI key bypasses TX policy, calibration, battery, carrier qualification, or the original TOT.
+//! Observation of the packet tail followed by error-free local completion marks Sent. It does not mean peer delivery. A new sequence is assigned after that completion. An unchanged failed attempt retains its sequence for a retry, but editing after any attempted transmission allocates a new one. A reply also allocates a new sequence. Sequence wraps from 65535 to one, never zero. This avoids treating revised text as a retained duplicate.
+//! The inbox accepts local and broadcast messages and suppresses retained sender/sequence duplicates. It owns four bounded entries and no framebuffer. Addresses, draft, inbox, and sequence are volatile. No Flash write occurs.
+//! ACK On requests confirmation for addressed messages and permits automatic responses to explicit requests addressed to the current local ID. Broadcast never requests a response. Inbox duplicates may request another Ack because the previous response may have been lost.
+//! One Ack waits for RF admission for at most 2500 observed ticks. Another request cannot overwrite that slot. Once acquired, it remains immutable until the transmitter reports completion or cancellation. The RF owner supplies a separate permission and performs quiet acquisition, policy, calibration, battery, MIC exclusion, and complete RF-off verification. Physical PTT cancels the automatic response and requires normal release before another attempt. No fake PTT edge is supplied.
+//! Manual local completion starts an exact three-second AckWait when the captured message requested it. CONFIRMED means a matching software packet was received, not authenticated peer identity. No automatic message retry is scheduled. ACK selection remains volatile like the addresses.
 
 use crate::drivers::{
     bk4829::{fsk::View, transmit::View as TxView},
@@ -167,8 +123,7 @@ impl Lab {
         self.selected
     }
 
-    /// Only the Compose page supplies a message. Empty text cannot become
-    /// a packet. The RF transmitter freezes this value at its new attempt.
+    /// Only the Compose page supplies a message. Empty text cannot become a packet. The RF transmitter freezes this value at its new attempt.
     // UI admission and RF context construction share checked message creation.
     #[inline(never)]
     pub(super) fn message(&self) -> Option<Message> {
@@ -190,8 +145,7 @@ impl Lab {
         }
     }
 
-    /// Return a queued response only while its sender remains the current ID.
-    /// The application never turns this projection into physical PTT.
+    /// Return a queued response only while its sender remains the current ID. The application never turns this projection into physical PTT.
     pub(super) fn ack_packet(&self) -> Option<Packet> {
         if !self.ack_enabled {
             return None;
@@ -227,9 +181,7 @@ impl Lab {
             }
         }
 
-        // Temporary RF ineligibility does not renew the queue deadline.
-        // The active transmitter retains its own fixed attempt and packet
-        // deadlines; do not remove its immutable request during setup.
+        // Temporary RF ineligibility does not renew the queue deadline. The active transmitter retains its own fixed attempt and packet deadlines; do not remove its immutable request during setup.
         if !response && crate::app::time::reached(now, self.ack_deadline) {
             self.ack_pending = None;
         }
@@ -259,8 +211,7 @@ impl Lab {
             None => {}
         }
 
-        // Automatic responses must not advance the outgoing message's
-        // sequence, mark it Sent, or establish a wait for another Ack.
+        // Automatic responses must not advance the outgoing message's sequence, mark it Sent, or establish a wait for another Ack.
         if !matches!(self.page, Page::Compose) || response {
             self.tail_seen = false;
             return;
@@ -300,8 +251,7 @@ impl Lab {
         }
     }
 
-    /// A changed candidate after an uncertain attempt is a new message.
-    /// Unchanged retries keep the previous sequence for duplicate suppression.
+    /// A changed candidate after an uncertain attempt is a new message. Unchanged retries keep the previous sequence for duplicate suppression.
     fn changed(&mut self) {
         if self.attempted {
             self.next_sequence();
@@ -331,8 +281,7 @@ impl Lab {
         self.text_cursor = 0;
     }
 
-    /// Copy only the sender address before mutating this application owner.
-    /// Reply preparation never requests RF or changes the stored inbox entry.
+    /// Copy only the sender address before mutating this application owner. Reply preparation never requests RF or changes the stored inbox entry.
     fn reply(&mut self) -> bool {
         let sender = match self.inbox.get(self.cursor) {
             Some(message) => message.sender,
@@ -369,8 +318,7 @@ impl Lab {
         self.text_cursor = self.text_cursor.min(self.length);
     }
 
-    /// True returns Home. Repeated arrows edit only their selected field;
-    /// a repeat cannot change page, confirm, or request transmission.
+    /// True returns Home. Repeated arrows edit only their selected field; a repeat cannot change page, confirm, or request transmission.
     // Message editing and tab navigation remain outside Panel dispatch.
     #[inline(never)]
     pub(super) fn key(&mut self, event: Event) -> bool {
@@ -569,9 +517,7 @@ impl Lab {
         frame.text_size(24, 31, crate::fsk::label(self.view.last_status), Size::Small);
         widgets::number(frame, 76, 31, self.view.last_sequence as u32, Size::Small);
 
-        // Status selection and the last received status are operational.
-        // Raw counters and hardware-event fields belong to debug-tools.
-        // The constant guard removes their drawing path from normal FSK.
+        // Status selection and the last received status are operational. Raw counters and hardware-event fields belong to debug-tools. The constant guard removes their drawing path from normal FSK.
         if !cfg!(feature = "debug-tools") {
             return;
         }
@@ -589,8 +535,7 @@ impl Lab {
         frame.text_size(2, 58, b"PTT RELEASE SEND / F MESSAGES", Size::Small);
     }
 
-    /// Draw a bounded text region, 24 Small cells per row. Each pane has
-    /// room for all 52 message bytes across three rows. No text scrolls.
+    /// Draw a bounded text region, 24 Small cells per row. Each pane has room for all 52 message bytes across three rows. No text scrolls.
     fn pane(frame: &mut Frame, y: i16, text: &[u8]) {
         for row in 0..3 {
             let first = row * 24;
@@ -602,9 +547,7 @@ impl Lab {
         }
     }
 
-    /// Cached raw RSSI only for a settled receiver matching this screen's
-    /// frequency. Five rising bars use the 0..511 indicator range. Carrier
-    /// and speaker gating do not determine meter availability.
+    /// Cached raw RSSI only for a settled receiver matching this screen's frequency. Five rising bars use the 0..511 indicator range. Carrier and speaker gating do not determine meter availability.
     fn header(
         frame: &mut Frame,
         frequency: u32,
@@ -635,10 +578,7 @@ impl Lab {
         frame.fill(0, 8, 128, 1, true);
     }
 
-    /// Fixed five-cell badge inside the 27-pixel address column. Both the
-    /// prefix and three-digit value share one permanent inverse background.
-    /// Clearing its four corner pixels provides a one-pixel stepped edge.
-    /// A selected address has an underline outside the badge.
+    /// Fixed five-cell badge inside the 27-pixel address column. Both the prefix and three-digit value share one permanent inverse background. Clearing its four corner pixels provides a one-pixel stepped edge. A selected address has an underline outside the badge.
     fn address_badge(
         frame: &mut Frame,
         top: i16,
@@ -797,9 +737,7 @@ impl Lab {
         frame.text_size(22, 58, b"MENU FIELD / F NEXT", Size::Small);
     }
 
-    /// Four fixed tabs share the operational header. The index sits at the
-    /// bottom left, outside both message panes. Input and rendering use the
-    /// same page state; F changes pages without retuning or saving settings.
+    /// Four fixed tabs share the operational header. The index sits at the bottom left, outside both message panes. Input and rendering use the same page state; F changes pages without retuning or saving settings.
     // FSK tabs share one screen-composition entry outside Panel rendering.
     #[inline(never)]
     pub(super) fn render(

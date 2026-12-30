@@ -1,51 +1,15 @@
 //! One Home CW keying session and independent RX/TX decoder histories.
-//!
-//! Settings are edited by the common native menu. Panel applies confirmed
-//! checked words and serializes choices, never contact qualification,
-//! pending elements, decoder text, or live deadlines. The separate input
-//! observation page cannot request transmission or edit choices.
-//!
-//! Local contacts are PTT/Side1; USB contacts are tip/ring. USB Test supplies
-//! observations but cannot create a TX session. Panel independently denies
-//! its TX admission. Unavailable USB never falls back to local contacts.
-//!
-//! Entry, input loss, settings changes, and reported errors discard keyer
-//! memory and require both selected contacts released for 100 observed ticks.
-//! Each contact retains its five-tick assertion filter and immediate release.
-//! A foreground service gap above twenty ticks cancels the session.
-//!
-//! An electronic keyer retains initial input during setup and waits for the
-//! transmitter's ready phase before starting an element. One initial straight
-//! contact released during setup is retained with its observed duration,
-//! limited to 5..2000 ticks, and played once after readiness. Errors, input
-//! loss, and cancellation discard it. Later straight keying remains live.
-//! Session request spans
-//! elements and the selected TX hang; it never renews the transmitter's TOT.
-//!
-//! Normal hang completion may retain an already completed 100-tick physical
-//! release observation. Its one-pass completion flag is accepted by the
-//! transmitter only after normal verified RF-off cleanup. Errors and timeout
-//! cannot use this path to inherit release qualification.
-//!
-//! RX text consumes the receiver's qualified fast RSSI envelope, independently
-//! of carrier SQL and speaker gating. TX text follows the register-controlled
-//! mark state after RF service, not an independent RF measurement. Each
-//! decoder uses the selected WPM and retains its own bounded history.
-//!
-//! Home borrows completed text and provisional dot/dash/character projections.
-//! Provisional characters never enter history before a complete character
-//! gap. Retuning, unavailable RX, and TX ownership discard partial RX timing.
-//! Ending TX flushes only complete observed marks and separates sessions.
-//!
-//! START retains the last successful interval from accepted session request
-//! to the first observation of transmitter readiness, before keyer timing
-//! begins. It includes any queued RX acquisition and TX/audio setup, but
-//! excludes contact filtering before that request. Cancellation preserves
-//! the previous completed observation. It is not measured RF onset.
-//!
-//! Input diagnostics report raw contacts, RSSI thresholds, completed qualified
-//! mark/space durations, and maximum sample interval. They allocate neither
-//! another decoder nor a framebuffer. Clearing text changes no saved setting.
+//! Settings are edited by the common native menu. Panel applies confirmed checked words and serializes choices, never contact qualification, pending elements, decoder text, or live deadlines. The separate input observation page cannot request transmission or edit choices.
+//! Local contacts are PTT/Side1; USB contacts are tip/ring. USB Test supplies observations but cannot create a TX session. Panel independently denies its TX admission. Unavailable USB never falls back to local contacts.
+//! Entry, input loss, settings changes, and reported errors discard keyer memory and require both selected contacts released for 100 observed ticks. Each contact retains its five-tick assertion filter and immediate release. A foreground service gap above twenty ticks cancels the session.
+//! An electronic keyer retains initial input during setup and waits for the transmitter's ready phase before starting an element. One initial straight contact released during setup is retained with its observed duration, limited to 5..2000 ticks, and played once after readiness. Errors, input loss, and cancellation discard it. Later straight keying remains live. Session request spans elements and the selected TX hang; it never renews the transmitter's TOT.
+//! Normal hang completion with both physical contacts released retains the session's established input qualification. It does not impose another hundred-tick release interval. The transmitter accepts that one-pass completion only after normal verified RF-off cleanup. Initial entry, input loss, source changes, errors, and timeout still require a complete release interval and cannot inherit normal-completion qualification.
+//! A raw assertion of a selected contact counts as activity while its short press filter runs. Hang cannot end the session between that observed assertion and its qualified key. An unselected contact does not request marks or extend activity, but prevents retaining physical-release qualification at completion.
+//! RX text consumes the receiver's qualified fast RSSI envelope, independently of carrier SQL and speaker gating. TX text follows the register-controlled mark state after RF service, not an independent RF measurement. Each decoder uses the selected WPM and retains its own bounded history.
+//! Home borrows completed text and provisional dot/dash/character projections. Provisional characters never enter history before a complete character gap. Retuning, unavailable RX, and TX ownership discard partial RX timing. Normal TX completion preserves decoder timing through the subsequent space. Initial setup, prepared spaces, and normal idle continue supplying unkeyed observations. Three dot units complete a letter and seven insert a word space, independently of RF hang and session boundaries. Explicit cancellation or a reported error creates an interrupted-stream boundary; missing foreground observations still discard partial timing.
+//! START retains the last successful interval from accepted session request to the first observation of transmitter readiness, before keyer timing begins. It includes any queued RX acquisition and TX/audio setup, but excludes contact filtering before that request. Cancellation preserves the previous completed observation. It is not measured RF onset.
+//! CW inputs additionally shows the RF owner's initial attempt stages in observed ticks: RX acquisition handoff, RF register checkpoint, scheduled AF readiness, and first mark-control completion. Values above 999 are display-saturated. Missing checkpoints show dashes. These are diagnostic observations and deadlines, not measurements of RF or acoustic onset.
+//! Input diagnostics report raw contacts, RSSI thresholds, completed qualified mark/space durations, and maximum sample interval. They allocate neither another decoder nor a framebuffer. Clearing text changes no saved setting.
 use crate::cw::{Contact, Keyer, Settings};
 use crate::drivers::bk4829::transmit::View as TxView;
 #[cfg(feature = "cw-debug")]
@@ -53,10 +17,7 @@ use crate::drivers::bk4829::receive::View as RxView;
 #[cfg(feature = "cw-debug")]
 use crate::ui::{font::Size, widgets, Frame};
 
-/// completed is a one-pass observation after normal hang expiry with both
-/// physical contacts released for at least 100 ticks. It is false during
-/// marks, setup, ordinary idle, cancellation, and input-only testing.
-/// The transmitter may accept it only after verified normal RF shutdown.
+/// completed is a one-pass normal hang outcome with both selected-source physical contacts released. Initial session admission already established release qualification; normal completion does not require another dwell. It is false during marks, setup, ordinary idle, cancellation, and testing. The transmitter may accept it only after verified normal RF shutdown.
 #[derive(Clone, Copy)]
 pub(super) struct Demand {
     pub(super) pitch: u16,
@@ -138,11 +99,16 @@ impl Lab {
 
 
 
-    /// Preserve choices and completed text while discarding every live
-    /// transmission request. No history-sized temporary is constructed.
-    // UI transitions and input/RF failures share complete session cancellation.
+    /// Discard live keying after navigation, input loss, or cancellation. The decoder's explicit stream boundary belongs to this interruption, not to normal RF hang expiry. No history-sized temporary is constructed.
     #[inline(never)]
     pub(super) fn cancel(&mut self) {
+        self.reset_keying();
+        self.tx_decode.end();
+    }
+
+    /// Reset contacts, keyer memory, and RF-session demand without ending the TX decoder's current space interval. Normal RF completion uses this path so its hang cannot manufacture a letter or word boundary. The caller separately handles physical release qualification.
+    #[inline(never)]
+    fn reset_keying(&mut self) {
         self.ptt = Contact::new();
         self.side = Contact::new();
         self.keyer = Keyer::new();
@@ -158,7 +124,6 @@ impl Lab {
         self.polled = false;
         self.saw_engaged = false;
         self.rx_decode.suspend();
-        self.tx_decode.end();
         #[cfg(feature = "cw-debug")]
         {
             self.rx_probe = None;
@@ -178,8 +143,7 @@ impl Lab {
         self.cancel();
     }
 
-    /// No session or completion is created by this projection. Reception
-    /// can remain in CW while its settings or ordinary menus are open.
+    /// No session or completion is created by this projection. Reception can remain in CW while its settings or ordinary menus are open.
     pub(super) const fn idle_demand(&self, selected: bool) -> Demand {
         Demand {
             pitch: if selected { self.settings.pitch } else { 0 },
@@ -196,8 +160,11 @@ impl Lab {
         self.raw_contacts = contacts;
     }
 
-    pub(super) fn home_view(&self) -> super::home::CwView<'_> {
+    pub(super) fn home_view(
+        &self, meter_gain: Option<u8>,
+    ) -> super::home::CwView<'_> {
         super::home::CwView {
+            meter_gain,
 
             rx_line: self.rx_decode.display_line(),
             tx_line: self.tx_decode.display_line(),
@@ -236,8 +203,7 @@ impl Lab {
         self.cancel();
     }
 
-    /// The observation page may clear text without changing saved choices,
-    /// receiver thresholds, or transmitter release qualification.
+    /// The observation page may clear text without changing saved choices, receiver thresholds, or transmitter release qualification.
     pub(super) fn clear_text(&mut self) {
         self.rx_decode.clear();
         self.tx_decode.clear();
@@ -273,9 +239,7 @@ impl Lab {
         let (raw_ptt, raw_side) = contacts.unwrap();
         self.raw_contacts = Some((raw_ptt, raw_side));
 
-        // Track actual selected contacts, not the synthetic session request.
-        // Hang time can establish release while TX still owns the chip.
-        // An unselected held contact also prevents retaining qualification.
+        // Track actual selected contacts, not the synthetic session request. Hang time can establish release while TX still owns the chip. An unselected held contact also prevents retaining qualification.
         if raw_ptt || raw_side || (!self.qualified && engaged) {
             self.releasing = false;
         } else if !self.releasing {
@@ -298,9 +262,9 @@ impl Lab {
         let ptt = self.ptt.sample(now, raw_ptt);
         let side = self.side.sample(now, raw_side);
         let keys = self.settings.contacts(ptt, side);
+        let raw_keys = self.settings.contacts(raw_ptt, raw_side);
 
-        // Contact display and release qualification remain operational,
-        // but this source cannot create even a transmitter setup request.
+        // Contact display and release qualification remain operational, but this source cannot create even a transmitter setup request.
         if self.settings.testing() {
             return idle;
         }
@@ -360,20 +324,21 @@ impl Lab {
         };
 
         let down = self.keyer.poll_ready(now, input, self.settings, mark_ready);
-        if keys != 0 || down || self.keyer.busy() {
+        // A newly observed selected contact must survive its assertion filter without losing the already admitted session. Raw contact activity extends hang only; it cannot request an RF mark before normal contact qualification and keyer processing.
+        if raw_keys != 0 || keys != 0 || down || self.keyer.busy() {
             self.last_activity = now;
         }
 
-        if keys == 0 && !self.keyer.busy()
+        if raw_keys == 0 && keys == 0 && !self.keyer.busy()
             && now.wrapping_sub(self.last_activity) >= self.settings.hang as u32
         {
+            let normal_release = !raw_ptt && !raw_side;
             let release_at = self.release_at;
-            self.cancel();
+            self.reset_keying();
 
-            if released {
-                // Both contacts are physically released. Preserve that
-                // completed observation, not keyer memory or a live session.
-                // Retaining poll continuity still rejects a later service gap.
+            if normal_release {
+                // Reuse qualification from this normally completed session. The contacts are released, but no second hundred-tick dwell is needed. Reset contact filters and keyer memory still require a new qualified assertion for another mark.
+                // Preserve poll continuity so a subsequent service gap still invalidates admission. Error and cancellation paths above never reach this normal-completion handoff.
                 self.qualified = true;
                 self.releasing = true;
                 self.release_at = release_at;
@@ -381,7 +346,7 @@ impl Lab {
                 self.last_poll = now;
             }
 
-            return Demand { completed: released, ..idle };
+            return Demand { completed: normal_release, ..idle };
         }
 
         Demand {
@@ -392,8 +357,7 @@ impl Lab {
         }
     }
 
-    /// Called after the RF owners have progressed. Repeated RX timestamps
-    /// cannot advance Morse timing; unavailable RX discards partial input.
+    /// Called after the RF owners have progressed. Repeated RX timestamps cannot advance Morse timing; unavailable RX discards partial input.
     // Borrow both decoder owners through one foreground observation entry.
     #[inline(never)]
     pub(super) fn observe(
@@ -418,15 +382,18 @@ impl Lab {
             self.rx_decode.suspend();
         }
 
-        if ready && transmit.error == 0 {
-            self.tx_decode.poll(now, transmit.keyed, self.settings.wpm);
-        } else {
+        if transmit.error != 0 {
             self.tx_decode.end();
+        } else {
+            // CW setup and normal idle contain no admitted keyed mark. Continue observing spaces across RF hang expiry and the next setup rather than flushing text at either session boundary.
+            // Actual marks still follow the completed RF owner's keyed state. A received Morse letter/word boundary depends only on its observed space duration and selected speed, not TX hang.
+            self.tx_decode.poll(
+                now, ready && transmit.keyed, self.settings.wpm,
+            );
         }
     }
 
-    /// Read-only input diagnostics, separate from the native settings page.
-    /// No decoded history or editable setting is drawn here.
+    /// Read-only input diagnostics, separate from the native settings page. No decoded history or editable setting is drawn here.
     #[cfg(feature = "cw-debug")]
     pub(super) fn render(
         &self, frame: &mut Frame, frequency: u32, tx: TxView, rx: RxView,
@@ -484,7 +451,21 @@ impl Lab {
             frame.text_size(2, 48, b"ERR", Size::Small);
             frame.hex(22, 47, if tx.error != 0 { tx.error } else { rx.error });
         } else {
-            frame.text_size(2, 48, b"RAW RSSI / M S G IN TICKS", Size::Small);
+            let setup = tx.setup;
+            let labels: [&[u8]; 4] = [b"RX", b"RF", b"AF", b"ON"];
+            let values = [
+                Some(setup.rx), setup.rf, Some(setup.audio), setup.first,
+            ];
+            for index in 0..4 {
+                let x = 2 + index as i16 * 32;
+                frame.text_size(x, 48, labels[index], Size::Small);
+                match values[index] {
+                    Some(value) => widgets::number(
+                        frame, x + 12, 48, value.min(999), Size::Small,
+                    ),
+                    None => frame.text_size(x + 12, 48, b"--", Size::Small),
+                }
+            }
         }
         frame.text_size(2, 58, b"0 CLR TEXT / MENU / EXIT", Size::Small);
     }

@@ -1,11 +1,6 @@
 //! One mutually exclusive signaling selection for either direction.
-//!
-//! Zero disables subaudio. A recognized CTCSS value retains its integer
-//! tenths-of-hertz representation. Tagged DCS values use dcs's checked
-//! sixteen-bit encoding. Arbitrary values and reserved bits are rejected.
-//!
-//! RX and TX store independent values using this same checked encoding.
-//! This module changes no hardware and owns no dynamic or static buffer.
+//! Zero disables subaudio. A recognized CTCSS value retains its integer tenths-of-hertz representation. Tagged DCS values use dcs's checked sixteen-bit encoding. Arbitrary values and reserved bits are rejected.
+//! RX and TX store independent values using this same checked encoding. This module changes no hardware and owns no dynamic or static buffer.
 
 #[inline(never)]
 pub(crate) const fn valid(value: u32) -> bool {

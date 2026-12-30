@@ -1,20 +1,8 @@
 //! Channel browser and confirmed RAM operations.
-//!
-//! Browsing owns only cursor state. It does not change the active receive
-//! channel until Use is accepted. An action captures its source slot before
-//! destination selection, so cursor movement cannot change the source.
-//!
-//! Copy into an occupied slot replaces it after confirmation. Move into an
-//! occupied slot exchanges the two complete profiles; the confirmation names
-//! that behavior explicitly. Empty destinations receive a normal move.
-//!
-//! Effects describe changes for Panel to apply. This module never mutates
-//! the bank, writes Flash, or accesses RF. Bank methods validate the effect
-//! again before mutation. Menu repeats cannot confirm a destructive action.
-//!
-//! Exit from confirmation returns to destination selection or the action
-//! list. Exit from destination selection returns to the action list.
-//! Only Exit from the browser returns to the normal radio screen.
+//! Browsing owns only cursor state. It does not change the active receive channel until Use is accepted. An action captures its source slot before destination selection, so cursor movement cannot change the source.
+//! Copy into an occupied slot replaces it after confirmation. Move into an occupied slot exchanges the two complete profiles; the confirmation names that behavior explicitly. Empty destinations receive a normal move.
+//! Effects describe changes for Panel to apply. This module never mutates the bank, writes Flash, or accesses RF. Bank methods validate the effect again before mutation. Menu repeats cannot confirm a destructive action.
+//! Exit from confirmation returns to destination selection or the action list. Exit from destination selection returns to the action list. Only Exit from the browser returns to the normal radio screen.
 
 use super::operation::Bank;
 use crate::drivers::keyboard::{Edge, Event, Key};
@@ -154,7 +142,8 @@ impl Browser {
         }
     }
 
-    // Browser navigation returns an effect without applying it to RAM.
+    // Navigation reads the resident bank and returns an unapplied effect. The browser owns cursor state, not the channel storage.
+    #[link_section = ".text.trakt_editor_browser_key"]
     #[inline(never)]
     pub(super) const fn key(&mut self, event: Event, bank: &Bank) -> Option<Effect> {
         if !matches!(event.edge, Edge::Down | Edge::Repeat) {
@@ -322,6 +311,12 @@ impl Browser {
 
     fn list(&self, frame: &mut Frame, bank: &Bank, dirty: bool) {
         frame.text(2, 0, b"CHANNELS");
+
+        if let Some(tune) = bank.get(self.selected) {
+            if let Some(label) = super::grid::label(tune.frequency) {
+                frame.text_size(58, 1, &label, Size::Small);
+            }
+        }
 
         widgets::number(frame, 91, 1, bank.count(), Size::Small);
         frame.text_size(105, 1, b"/16", Size::Small);
@@ -511,7 +506,8 @@ impl Browser {
         }, Size::Small);
     }
 
-    // Browser composition remains outside the Panel screen switch.
+    // The browser draws from borrowed channel and VFO projections. The complete bank stays in its original resident storage.
+    #[link_section = ".text.trakt_editor_browser_render"]
     #[inline(never)]
     pub(super) fn render(
         &self, frame: &mut Frame, bank: &Bank, vfo: crate::profile::Profile,

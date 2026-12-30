@@ -1,46 +1,11 @@
 //! Addressed messages over the existing 72-byte FSK transport.
-//!
-//! The application packet contains 36 little-endian FIFO words. Words 0..1
-//! hold TKL1. Word 2 contains version one in its low byte and packet kind in
-//! its high byte: one for text, two for acknowledgement. Word 3 is a nonzero
-//! message sequence, word 4 the sender, and word 5 the destination. Sender
-//! zero is invalid; destination zero is broadcast. Word 6 stores the byte
-//! length in bits 0..5 and an acknowledgement request in bit 8. All other
-//! bits are reserved. Broadcast and acknowledgement packets cannot request
-//! another acknowledgement. Words 7..32 contain at most 52 printable ASCII
-//! bytes, low byte first.
-//! Unused text bytes and word 33 must be zero. Word 34 contains CRC-16/
-//! CCITT-FALSE over words 0..33 in wire byte order. Word 35 is A55A.
-//!
-//! Acknowledgements have an addressed destination, no text, and the sequence
-//! of the received message. Their sender is the receiving station. Broadcast
-//! messages are never acknowledged. An acknowledgement establishes receipt
-//! by a peer claiming that address, not identity or authentication.
-//!
-//! TKL1 is separate from the existing TKF1 status vocabulary. The transport
-//! must dispatch complete captures by format rather than reinterpret status
-//! words as messages. This module accesses no hardware or persistent storage.
-//!
-//! Firmware uses manual message transmission, the bounded inbox, and AckWait.
-//! Its RF owner separately admits queued acknowledgement transmissions.
-//! Delivery remains host-only: automatic message retries are not connected.
-//!
-//! Inbox keeps four messages in arrival order. A full inbox discards the
-//! oldest complete entry. A duplicate sender/sequence pair is not inserted
-//! again while that pair remains in the inbox. Eviction and clear remove
-//! duplicate memory; this is not a permanent replay filter.
-//!
-//! Delivery tracks one immutable addressed attempt. The RF caller reports
-//! local packet completion only after its modem reports completion. That
-//! event starts a 1500-tick acknowledgement wait. At most three local sends
-//! are permitted, within a fixed 10000-tick application deadline. A retry
-//! request is not RF permission: the caller must independently admit every
-//! transmission, including carrier, battery, cancellation, and TX limits.
-//!
-//! Waiting acknowledgements are accepted only for exact sender, destination,
-//! and sequence. Broadcast completes as Sent, never Confirmed. Local failure,
-//! expiry, and cancellation have distinct results. All deadlines use wrapping
-//! observed ticks and require observation within half the counter range.
+//! The application packet contains 36 little-endian FIFO words. Words 0..1 hold TKL1. Word 2 contains version one in its low byte and packet kind in its high byte: one for text, two for acknowledgement. Word 3 is a nonzero message sequence, word 4 the sender, and word 5 the destination. Sender zero is invalid; destination zero is broadcast. Word 6 stores the byte length in bits 0..5 and an acknowledgement request in bit 8. All other bits are reserved. Broadcast and acknowledgement packets cannot request another acknowledgement. Words 7..32 contain at most 52 printable ASCII bytes, low byte first. Unused text bytes and word 33 must be zero. Word 34 contains CRC-16/ CCITT-FALSE over words 0..33 in wire byte order. Word 35 is A55A.
+//! Acknowledgements have an addressed destination, no text, and the sequence of the received message. Their sender is the receiving station. Broadcast messages are never acknowledged. An acknowledgement establishes receipt by a peer claiming that address, not identity or authentication.
+//! TKL1 is separate from the existing TKF1 status vocabulary. The transport must dispatch complete captures by format rather than reinterpret status words as messages. This module accesses no hardware or persistent storage.
+//! Firmware uses manual message transmission, the bounded inbox, and AckWait. Its RF owner separately admits queued acknowledgement transmissions. Delivery remains host-only: automatic message retries are not connected.
+//! Inbox keeps four messages in arrival order. A full inbox discards the oldest complete entry. A duplicate sender/sequence pair is not inserted again while that pair remains in the inbox. Eviction and clear remove duplicate memory; this is not a permanent replay filter.
+//! Delivery tracks one immutable addressed attempt. The RF caller reports local packet completion only after its modem reports completion. That event starts a 1500-tick acknowledgement wait. At most three local sends are permitted, within a fixed 10000-tick application deadline. A retry request is not RF permission: the caller must independently admit every transmission, including carrier, battery, cancellation, and TX limits.
+//! Waiting acknowledgements are accepted only for exact sender, destination, and sequence. Broadcast completes as Sent, never Confirmed. Local failure, expiry, and cancellation have distinct results. All deadlines use wrapping observed ticks and require observation within half the counter range.
 
 pub(crate) const WORDS: usize = 36;
 pub(crate) const TEXT_BYTES: usize = 52;
@@ -63,8 +28,7 @@ pub(crate) struct Message {
 }
 
 impl Message {
-    /// Copy one checked ASCII message into owned bounded storage. Invalid
-    /// input returns None without truncating text or changing an address.
+    /// Copy one checked ASCII message into owned bounded storage. Invalid input returns None without truncating text or changing an address.
     pub(crate) const fn new(
         sender: u16,
         destination: u16,
@@ -108,9 +72,7 @@ impl Message {
         self.ack
     }
 
-    /// Exact attempt identity, including text. The transmitter compares its
-    /// captured message against the current UI request without constructing
-    /// an encoded packet or changing the message sequence.
+    /// Exact attempt identity, including text. The transmitter compares its captured message against the current UI request without constructing an encoded packet or changing the message sequence.
     pub(crate) const fn same(&self, other: &Self) -> bool {
         if self.sender != other.sender || self.destination != other.destination
             || self.sequence != other.sequence || self.length != other.length
@@ -162,8 +124,7 @@ const fn checksum(words: &[u16; WORDS]) -> u16 {
     crc
 }
 
-/// Encode only valid packet values. Ack fields are checked here because
-/// the enum can be constructed directly by an application caller.
+/// Encode only valid packet values. Ack fields are checked here because the enum can be constructed directly by an application caller.
 #[inline(never)]
 pub(crate) const fn encode(packet: Packet) -> Option<[u16; WORDS]> {
     let mut words = [0u16; WORDS];
@@ -200,8 +161,7 @@ pub(crate) const fn encode(packet: Packet) -> Option<[u16; WORDS]> {
     Some(words)
 }
 
-/// Exact complete-frame admission. Unused bytes must be zero even with a
-/// recomputed CRC. Text is not trimmed, case-folded, or interpreted as commands.
+/// Exact complete-frame admission. Unused bytes must be zero even with a recomputed CRC. Text is not trimmed, case-folded, or interpreted as commands.
 #[inline(never)]
 pub(crate) const fn decode(words: &[u16; WORDS]) -> Option<Packet> {
     if words[0] != 0x4B54 || words[1] != 0x314C
@@ -251,10 +211,7 @@ pub(crate) const fn decode(words: &[u16; WORDS]) -> Option<Packet> {
     }
 }
 
-/// Detached three-digit decimal address input. Partial digits never replace
-/// the application's address. After a complete candidate, the next digit
-/// starts another candidate. Zero admission belongs to the selected field:
-/// destination zero broadcasts, while a local sender must remain nonzero.
+/// Detached three-digit decimal address input. Partial digits never replace the application's address. After a complete candidate, the next digit starts another candidate. Zero admission belongs to the selected field: destination zero broadcasts, while a local sender must remain nonzero.
 pub(crate) struct AddressInput {
     value: u16,
     digits: usize,
@@ -273,8 +230,7 @@ impl AddressInput {
         self.digits != 0
     }
 
-    /// Return a complete candidate only after the third decimal digit.
-    /// Malformed input leaves the candidate unchanged.
+    /// Return a complete candidate only after the third decimal digit. Malformed input leaves the candidate unchanged.
     pub(crate) const fn push(&mut self, digit: u8) -> Option<u16> {
         if digit > 9 {
             return None;
@@ -326,8 +282,7 @@ impl Inbox {
         self.count
     }
 
-    /// Index zero is the oldest retained message. The borrow cannot outlive
-    /// an insertion or clear performed through the mutable inbox owner.
+    /// Index zero is the oldest retained message. The borrow cannot outlive an insertion or clear performed through the mutable inbox owner.
     pub(crate) fn get(&self, index: usize) -> Option<&Message> {
         if index >= self.count {
             None
@@ -367,9 +322,7 @@ impl Inbox {
     }
 }
 
-/// A duplicate still needs another acknowledgement: the earlier Ack may
-/// have been lost. Ignored messages and broadcasts produce no Ack request.
-/// The returned packet is data only, not automatic transmitter admission.
+/// A duplicate still needs another acknowledgement: the earlier Ack may have been lost. Ignored messages and broadcasts produce no Ack request. The returned packet is data only, not automatic transmitter admission.
 pub(crate) const fn acknowledgement(
     local: u16, message: Message, reception: Reception,
 ) -> Option<Packet> {
@@ -391,10 +344,7 @@ const fn reached(now: u32, deadline: u32) -> bool {
     now.wrapping_sub(deadline) < 0x8000_0000
 }
 
-/// One confirmation wait started after local message transmission completes.
-/// The exact peer, local address, and sequence are retained for 3000 observed
-/// ticks. No packet or RF request is created by this object. Expiry clears
-/// the wait permanently; late or unrelated acknowledgements cannot confirm it.
+/// One confirmation wait started after local message transmission completes. The exact peer, local address, and sequence are retained for 3000 observed ticks. No packet or RF request is created by this object. Expiry clears the wait permanently; late or unrelated acknowledgements cannot confirm it.
 pub(crate) struct AckWait {
     local: u16,
     peer: u16,
@@ -493,8 +443,7 @@ impl Delivery {
         self.sends
     }
 
-    /// Called after the RF owner admits a fresh transmission. Returning a
-    /// packet marks that local send in progress but does not access hardware.
+    /// Called after the RF owner admits a fresh transmission. Returning a packet marks that local send in progress but does not access hardware.
     pub(crate) fn begin_send(&mut self, now: u32) -> Option<Packet> {
         self.poll(now);
         if self.state != State::Ready { return None; }
@@ -503,8 +452,7 @@ impl Delivery {
         Some(Packet::Text(self.message))
     }
 
-    /// Hardware completion is supplied by the caller, not inferred from
-    /// elapsed time. A late completion cannot revive an expired delivery.
+    /// Hardware completion is supplied by the caller, not inferred from elapsed time. A late completion cannot revive an expired delivery.
     pub(crate) fn local_complete(&mut self, now: u32, success: bool) {
         self.poll(now);
         if self.state != State::Sending { return; }
@@ -518,9 +466,7 @@ impl Delivery {
         }
     }
 
-    /// A late Ack may confirm a previous send while a retry awaits RF
-    /// admission. It cannot confirm a packet before the first local send
-    /// completed, during another send, or after a terminal result.
+    /// A late Ack may confirm a previous send while a retry awaits RF admission. It cannot confirm a packet before the first local send completed, during another send, or after a terminal result.
     pub(crate) fn receive(&mut self, now: u32, packet: Packet) -> bool {
         self.poll(now);
         if !(self.state == State::Waiting
@@ -547,8 +493,7 @@ impl Delivery {
         }
     }
 
-    /// A deadline requests no RF operation. Ready means that an application
-    /// retry may be considered by the normal transmitter admission path.
+    /// A deadline requests no RF operation. Ready means that an application retry may be considered by the normal transmitter admission path.
     pub(crate) fn poll(&mut self, now: u32) {
         if !matches!(self.state, State::Ready | State::Sending | State::Waiting) {
             return;

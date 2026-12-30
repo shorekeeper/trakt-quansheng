@@ -1,23 +1,12 @@
 //! Initial output levels for UV-K5 V3.
-//!
-//! External flash, display, and RF chip selects are released before their
-//! other signals are changed. The audio amplifier, backlight, and lamp
-//! are driven low. PTT is an input with a pull-up.
-//!
-//! PA13 and PA14 are not modified: their loader-provided SWD configuration
-//! is retained. Keypad scanning and alternate-function buses are not
-//! configured here.
-//!
-//! Releasing RF chip select alone does not stop transmission. The RF
-//! inhibition driver subsequently clears the chip's link and PA controls.
+//! External flash, display, and RF chip selects are released before their other signals are changed. The audio amplifier, backlight, and lamp are driven low. PTT is an input with a pull-up.
+//! PA13 and PA14 are not modified: their loader-provided SWD configuration is retained. Keypad scanning and alternate-function buses are not configured here.
+//! Releasing RF chip select alone does not stop transmission. The RF inhibition driver subsequently clears the chip's link and PA controls.
 
 use crate::mcu;
 
 /// Parks the board without communicating with an external device.
-///
-/// interrupts must be masked and the caller must own these GPIOs.
-/// This is also used by exception handling, so it does not access mutable
-/// static data or depend on prior board initialization.
+/// interrupts must be masked and the caller must own these GPIOs. This is also used by exception handling, so it does not access mutable static data or depend on prior board initialization.
 pub(crate) unsafe fn park_outputs() {
     unsafe {
         mcu::enable_gpio();
@@ -36,9 +25,7 @@ pub(crate) unsafe fn park_outputs() {
     }
 }
 
-/// Returns bit 0 for the expected GPIO configuration and bit 1 when the
-/// SWD mode and alternate-function fields were preserved.
-///
+/// Returns bit 0 for the expected GPIO configuration and bit 1 when the SWD mode and alternate-function fields were preserved.
 /// the caller owns GPIO configuration with interrupts masked.
 pub(crate) unsafe fn initialize() -> u32 {
     const SWD_MODES: u32 = (3 << 26) | (3 << 28);

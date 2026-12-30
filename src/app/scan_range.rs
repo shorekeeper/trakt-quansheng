@@ -1,17 +1,6 @@
 //! Detached frequency-range editor.
-//!
-//! Each bound accepts six or seven digits in kHz. Complete bounds must belong
-//! to one contiguous RX interval with lower below upper; a shared hardware
-//! path cannot authorize a range across the gap.
-//! Editing never writes preferences or retunes the receiver.
-//!
-//! MENU opens a field; its last required digit accepts automatically.
-//! F on an empty field selects six or seven digits, otherwise it deletes.
-//! Invalid complete input remains editable; a subsequent digit starts over.
-//! MENU cannot accept a prefix.
-//! Exit cancels the field, then cancels the complete range from the list.
-//! Only Apply returns both checked bounds to the panel; field completion
-//! does not bypass the ordering and same-path checks on the complete pair.
+//! Each bound accepts eight or nine digits at ten-hertz precision. Menu permits an integer-kHz prefix with zero-filled fractional positions. Both bounds must belong to one contiguous RX interval with lower below upper; a shared hardware path cannot authorize a range across the gap. Editing never writes preferences or retunes the receiver.
+//! MENU opens a field; its last required digit accepts automatically. F on an empty field selects six or seven digits, otherwise it deletes. Invalid complete input remains editable; a subsequent digit starts over. MENU rejects prefixes shorter than the integer-kHz position. Exit cancels the field, then cancels the complete range from the list. Only Apply returns both checked bounds to the panel; field completion does not bypass the ordering and same-path checks on the complete pair.
 
 use crate::drivers::{
     bk4829::receive::Band,
@@ -98,7 +87,8 @@ impl Editor {
         None
     }
 
-    // Range candidates are processed outside Panel navigation.
+    // The caller owns both candidate bounds. A confirmed effect returns the complete checked pair without changing persistent preferences.
+    #[link_section = ".text.trakt_editor_range_key"]
     #[inline(never)]
     pub(super) const fn key(&mut self, event: Event) -> Option<Effect> {
         if !matches!(event.edge, Edge::Down | Edge::Repeat) {
@@ -177,11 +167,12 @@ impl Editor {
         None
     }
 
-    fn preview(&self) -> [u8; 8] {
+    fn preview(&self) -> [u8; 10] {
         crate::frequency_entry::preview(self.value, self.digits, self.wide)
     }
 
-    // Detached range composition owns no additional framebuffer.
+    // The range renderer uses the resident framebuffer without retaining a borrow or issuing an independent receive request.
+    #[link_section = ".text.trakt_editor_range_render"]
     #[inline(never)]
     pub(super) fn render(&self, frame: &mut Frame) {
         frame.clear();
@@ -192,15 +183,15 @@ impl Editor {
             frame.text_size(
                 2,
                 12,
-                if self.selected == 0 { b"LOWER KHZ" } else { b"UPPER KHZ" },
+                if self.selected == 0 { b"LOWER MHZ" } else { b"UPPER MHZ" },
                 Size::Small,
             );
-            frame.text_size(10, 24, &self.preview(), Size::Large);
+            frame.text_size(4, 24, &self.preview(), Size::Large);
             frame.text_size(
                 2,
                 48,
                 if self.invalid {
-                    if self.digits < crate::frequency_entry::count(self.wide) {
+                    if self.digits < crate::frequency_entry::count(self.wide) - 2 {
                         crate::frequency_entry::required(self.wide)
                     } else {
                         b"REFUSE: RX OUT OF RANGE"
@@ -234,7 +225,7 @@ impl Editor {
             if self.invalid && self.digits == crate::frequency_entry::count(self.wide) {
                 b"F DELETE / DIGIT RESTART / EXIT"
             } else {
-                b"F DEL / EMPTY F:6/7 / EXIT"
+                b"F DEL / EMPTY F:8/9 / EXIT"
             }
         } else {
             b"MENU SELECT / EXIT CANCEL"
@@ -275,6 +266,10 @@ const _: () = {
         }
         index += 1;
     }
+    assert!(field.editing);
+    assert!(field.key(Event {
+        key: Key::Menu, edge: Edge::Down,
+    }).is_none());
     assert!(!field.editing && field.lower == 50_000_000);
     assert!(field.upper == 174_000_000);
     assert!(matches!(
@@ -285,15 +280,15 @@ const _: () = {
     let mut invalid = Editor::new(136_000_000, 174_000_000);
     assert!(invalid.key(Event { key: Key::Menu, edge: Edge::Down }).is_none());
     let digits = [
-        Key::Six, Key::Three, Key::Zero,
-        Key::Zero, Key::Zero, Key::Zero,
+        Key::Six, Key::Three, Key::Zero, Key::Zero,
+        Key::Zero, Key::Zero, Key::Zero, Key::Zero,
     ];
     index = 0;
     while index < digits.len() {
         let effect = invalid.key(Event {
             key: digits[index], edge: Edge::Down,
         });
-        if index == 5 {
+        if index == 7 {
             assert!(matches!(effect, Some(Effect::Refuse)));
         } else {
             assert!(effect.is_none());
@@ -334,6 +329,10 @@ const _: () = {
         }).is_none());
         index += 1;
     }
+    assert!(editor.editing);
+    assert!(editor.key(Event {
+        key: Key::Menu, edge: Edge::Down,
+    }).is_none());
     assert!(!editor.editing && editor.upper == 1_200_000_000);
 };
 

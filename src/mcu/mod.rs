@@ -1,8 +1,5 @@
 //! Register access used during board initialization and exception handling.
-//!
-//! Configuration updates run with interrupts masked. They are ordinary
-//! read-modify-write operations, not atomic register transactions.
-//! Output levels use BSRR, so unrelated output latch bits are preserved.
+//! Configuration updates run with interrupts masked. They are ordinary read-modify-write operations, not atomic register transactions. Output levels use BSRR, so unrelated output latch bits are preserved.
 
 pub(crate) mod clock;
 pub(crate) mod spi;
@@ -20,29 +17,21 @@ pub(crate) const GPIO_C: usize = 0x5000_0800;
 pub(crate) const GPIO_F: usize = 0x5000_1400;
 
 /// Reads a 32-bit peripheral register.
-///
-/// the address must identify an aligned, readable register whose
-/// clock and access conditions are satisfied. Read side effects belong
-/// to the caller's register-specific handling.
+/// the address must identify an aligned, readable register whose clock and access conditions are satisfied. Read side effects belong to the caller's register-specific handling.
 #[inline(always)]
 pub(crate) unsafe fn read(address: usize) -> u32 {
     unsafe { read_volatile(address as *const u32) }
 }
 
 /// Writes a 32-bit peripheral register.
-///
-/// the address must identify an aligned, writable register.
-/// The value must respect reserved bits and register-specific write rules.
+/// the address must identify an aligned, writable register. The value must respect reserved bits and register-specific write rules.
 #[inline(always)]
 pub(crate) unsafe fn write(address: usize, value: u32) {
     unsafe { write_volatile(address as *mut u32, value) }
 }
 
 /// Updates selected bits in a normal read/write configuration register.
-///
-/// read and write must both be valid, and no other execution
-/// context may change the register between them. Do not use this on
-/// write-one-to-clear registers or registers with destructive reads.
+/// read and write must both be valid, and no other execution context may change the register between them. Do not use this on write-one-to-clear registers or registers with destructive reads.
 #[inline(always)]
 pub(crate) unsafe fn modify(address: usize, mask: u32, value: u32) {
     unsafe {
@@ -51,7 +40,6 @@ pub(crate) unsafe fn modify(address: usize, mask: u32, value: u32) {
 }
 
 /// Enables the four GPIO ports used by the radio.
-///
 /// the caller owns RCC configuration while this update runs.
 pub(crate) unsafe fn enable_gpio() {
     unsafe {
@@ -62,11 +50,7 @@ pub(crate) unsafe fn enable_gpio() {
 }
 
 /// Establishes the latch before selecting push-pull output mode.
-///
-/// `port` must be one of this chip's enabled GPIO ports and
-/// `pin` must be below 16. The caller owns configuration of that pin.
-/// Low slew rate is sufficient for parked signals; drivers choose their
-/// operating speed when the corresponding bus is initialized.
+/// `port` must be one of this chip's enabled GPIO ports and `pin` must be below 16. The caller owns configuration of that pin. Low slew rate is sufficient for parked signals; drivers choose their operating speed when the corresponding bus is initialized.
 pub(crate) unsafe fn output(port: usize, pin: u32, high: bool) {
     let bit = 1u32 << pin;
     let shift = pin * 2;
@@ -80,9 +64,7 @@ pub(crate) unsafe fn output(port: usize, pin: u32, high: bool) {
 }
 
 /// Selects input mode with a pull-up.
-///
-/// the port must be enabled, the pin must be below 16, and the
-/// caller must own its configuration.
+/// the port must be enabled, the pin must be below 16, and the caller must own its configuration.
 pub(crate) unsafe fn input_pull_up(port: usize, pin: u32) {
     let shift = pin * 2;
     unsafe {
@@ -91,9 +73,7 @@ pub(crate) unsafe fn input_pull_up(port: usize, pin: u32) {
     }
 }
 
-/// Checks register configuration and the output latch, not the voltage
-/// measured at the pin.
-///
+/// Checks register configuration and the output latch, not the voltage measured at the pin.
 /// the port must be enabled and the pin must be below 16.
 pub(crate) unsafe fn output_matches(port: usize, pin: u32, high: bool) -> bool {
     let bit = 1u32 << pin;
@@ -130,8 +110,7 @@ pub(crate) fn stack_pointer() -> u32 {
     value
 }
 
-/// Restores the interrupt mask that was present when the guard was created.
-/// Nested guards therefore leave the outer mask intact.
+/// Restores the interrupt mask that was present when the guard was created. Nested guards therefore leave the outer mask intact.
 pub(crate) struct InterruptMask(u32);
 
 impl InterruptMask {
@@ -163,17 +142,14 @@ impl Drop for InterruptMask {
 }
 
 /// Allows maskable exceptions after their state and vector entries exist.
-///
-/// every enabled interrupt must have a valid handler and initialized
-/// state. This does not change the NVIC enable registers.
+/// every enabled interrupt must have a valid handler and initialized state. This does not change the NVIC enable registers.
 pub(crate) unsafe fn enable_interrupts() {
     unsafe {
         asm!("cpsie i", "isb", options(nostack, preserves_flags));
     }
 }
 
-/// Sleeps without changing interrupt admission. A pending exception may
-/// wake WFI; the loop does not assume that each wake represents useful work.
+/// Sleeps without changing interrupt admission. A pending exception may wake WFI; the loop does not assume that each wake represents useful work.
 pub(crate) fn park() -> ! {
     loop {
         unsafe {

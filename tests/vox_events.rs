@@ -1,7 +1,5 @@
 //! Host checks of the production comparator-event request state machine.
-//!
-//! Inputs are synthetic hardware-state observations. These tests establish
-//! software deadlines and cancellation, not comparator polarity on a radio.
+//! Inputs are synthetic hardware-state observations. These tests establish software deadlines and cancellation, not comparator polarity on a radio.
 
 use crate::vox::{EventGate, Sample, Settings};
 
@@ -43,8 +41,7 @@ fn first_voice_opens_without_initial_quiet_but_unknown_cannot_open() {
     }
     open(&mut gate, settings, 110);
 
-    // Failure locks continued voice. One fresh known quiet observation
-    // releases the lock without another hundred-tick silence dwell.
+    // Failure locks continued voice. One fresh known quiet observation releases the lock without another hundred-tick silence dwell.
     gate.cancel();
     for tick in (130..=200).step_by(10) {
         assert!(!gate.observe(

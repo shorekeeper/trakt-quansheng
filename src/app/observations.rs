@@ -1,18 +1,7 @@
 //! Foreground observation after display composition.
-//!
-//! Driver snapshots are published in foreground-owner order. Each optional
-//! publisher decides whether its diagnostic record exists in this composition.
-//! UART publication and enabled TX-meter sampling are operational consumers,
-//! so the entire task is not controlled by the debug-tools feature.
-//!
-//! The meter reads REG_64 at most once per accepted sampling interval, only
-//! during voice TX and when visualization is selected. It writes no audio or
-//! RF control register. Screens consume the published observation instead
-//! of accessing the chip during composition.
-//!
-//! Mandatory stack checking, watchdog service, and final timing observation
-//! remain explicit in app::run after this task. Diagnostic publication cannot
-//! substitute for any of those protections.
+//! Driver snapshots are published in foreground-owner order. Each optional publisher decides whether its diagnostic record exists in this composition. UART publication and enabled TX-meter sampling are operational consumers, so the entire task is not controlled by the debug-tools feature.
+//! The meter reads REG_64 at most once per accepted sampling interval, only during voice TX and when visualization is selected. It writes no audio or RF control register. Screens consume the published observation instead of accessing the chip during composition.
+//! Mandatory stack checking, watchdog service, and final timing observation remain explicit in app::run after this task. Diagnostic publication cannot substitute for any of those protections.
 
 use super::Runtime;
 use crate::drivers::{

@@ -1,15 +1,7 @@
 //! Battery-sense ADC on PB0, channel eight.
-//!
-//! PCLK is divided by eight and the channel uses 239.5 sampling cycles.
-//! ADC calibration, enable settling, and conversions advance in foreground
-//! passes. No poll waits for a peripheral flag.
-//!
-//! The eight-sample average is still an ADC code. Converting it to battery
-//! voltage requires the board calibration, which is not read here.
-//! A valid zero is distinguishable from an unavailable result.
-//!
-//! Calibration has a 50-tick deadline and conversion a 10-tick deadline.
-//! Failure disables ADC and invalidates the displayed result without retry.
+//! PCLK is divided by eight and the channel uses 239.5 sampling cycles. ADC calibration, enable settling, and conversions advance in foreground passes. No poll waits for a peripheral flag.
+//! The eight-sample average is still an ADC code. Converting it to battery voltage requires the board calibration, which is not read here. A valid zero is distinguishable from an unavailable result.
+//! Calibration has a 50-tick deadline and conversion a 10-tick deadline. Failure disables ADC and invalidates the displayed result without retry.
 
 
 
@@ -107,11 +99,8 @@ pub(crate) struct Battery {
 }
 
 impl Battery {
-    /// Owns ADC1 and PB0. Other ADC channels and internal reference paths
-    /// remain disabled.
-    ///
-    /// no other context may access ADC1 or reconfigure PB0 or the
-    /// ADC clock divider. PCLK must remain unchanged.
+    /// Owns ADC1 and PB0. Other ADC channels and internal reference paths remain disabled.
+    /// no other context may access ADC1 or reconfigure PB0 or the ADC clock divider. PCLK must remain unchanged.
     pub(crate) unsafe fn initialize(pclk: u32) -> Option<Self> {
         if !(1_000_000..=72_000_000).contains(&pclk) {
             return None;
@@ -207,9 +196,7 @@ impl Battery {
         }
     }
 
-    /// Project cached ADC results and freshness through one runtime boundary.
-    /// No conversion starts here. Repeated getters cannot refresh sample age
-    /// or replace unavailable data with an admitted battery reading.
+    /// Project cached ADC results and freshness through one runtime boundary. No conversion starts here. Repeated getters cannot refresh sample age or replace unavailable data with an admitted battery reading.
     #[inline(never)]
     pub(crate) fn reading(&self, now: u32) -> Reading {
         let fresh = self.error == 0 && self.samples != 0

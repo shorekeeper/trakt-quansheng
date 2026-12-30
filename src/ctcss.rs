@@ -1,20 +1,8 @@
 //! CTCSS catalog and directional signaling word conversion.
-//!
-//! CTCSS frequencies are integer tenths of a hertz. Zero disables signaling.
-//! The fifty admitted values span 67.0 through 254.1 Hz. Menu indices are
-//! navigation positions and are never serialized as frequencies.
-//!
-//! The RAM signaling word stores TX in bits 15..0 and RX in bits 31..16.
-//! Journal and channel-wire words store RX low and TX high. memory and wire
-//! perform the explicit half-word conversion without allocating a buffer.
-//!
-//! Each half admits checked CTCSS or the tagged DCS selection defined by dcs.
-//! RX and TX remain independent. Version-specific restrictions belong to
-//! record and channel validation, not to this conversion primitive.
-//!
-//! The text helper formats CTCSS only. Generic signal text belongs to
-//! tx_signal, which also recognizes tagged DCS. No helper in this module
-//! accesses hardware or establishes measured tone deviation.
+//! CTCSS frequencies are integer tenths of a hertz. Zero disables signaling. The fifty admitted values span 67.0 through 254.1 Hz. Menu indices are navigation positions and are never serialized as frequencies.
+//! The RAM signaling word stores TX in bits 15..0 and RX in bits 31..16. Journal and channel-wire words store RX low and TX high. memory and wire perform the explicit half-word conversion without allocating a buffer.
+//! Each half admits checked CTCSS or the tagged DCS selection defined by dcs. RX and TX remain independent. Version-specific restrictions belong to record and channel validation, not to this conversion primitive.
+//! The text helper formats CTCSS only. Generic signal text belongs to tx_signal, which also recognizes tagged DCS. No helper in this module accesses hardware or establishes measured tone deviation.
 
 const VALUES: [u16; 50] = [
     670, 693, 719, 744, 770, 797, 825, 854, 885, 915,

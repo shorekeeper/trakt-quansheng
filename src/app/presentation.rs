@@ -1,31 +1,9 @@
 //! Display scheduling over the application's single framebuffer.
-//!
-//! Prepare advances the LCD, applies backlight state, captures a completed
-//! frame when requested by UART, and accumulates redraw requests. Render
-//! runs after foreground service events. A capture copies the completed
-//! frame before the application draws its replacement.
-//!
-//! Pending redraw survives a busy LCD and clears only when display.request
-//! accepts the newly composed frame. No drawing occurs before display.ready.
-//! Presenter stores timing and admission state, not another framebuffer.
-//!
-//! Periodic refresh follows the selected display interval. Voice-TX
-//! visualization additionally requests redraw after fifty observed ticks
-//! since the last accepted frame. UI redraw requests are not rate-limited
-//! by that meter interval. Delayed periods are coalesced, not replayed.
-//! A displayed TX error appearing or expiring also requests composition,
-//! independently of the selected periodic refresh. A busy LCD still drains
-//! its current frame before the pending replacement can be composed.
-//!
-//! Active CW Home additionally requests composition every twenty-five
-//! observed ticks so a pending symbol is not tied to a 250/500-tick UI
-//! preference. Actual frames still wait for the sole LCD transfer to drain.
-//! This requests timely observation; it does not guarantee every RF edge
-//! will appear on the display.
-//!
-//! Source objects are borrowed only during composition. Rendering does not
-//! configure RF, change settings, or service watchdogs. Scheduling deadlines
-//! are observed ticks, not measurements of display or RF latency.
+//! Prepare advances the LCD, applies backlight state, captures a completed frame when requested by UART, and accumulates redraw requests. Render runs after foreground service events. A capture copies the completed frame before the application draws its replacement.
+//! Pending redraw survives a busy LCD and clears only when display.request accepts the newly composed frame. No drawing occurs before display.ready. Presenter stores timing and admission state, not another framebuffer.
+//! Periodic refresh follows the selected display interval. Voice-TX visualization additionally requests redraw after fifty observed ticks since the last accepted frame. UI redraw requests are not rate-limited by that meter interval. Delayed periods are coalesced, not replayed. A displayed TX error appearing or expiring also requests composition, independently of the selected periodic refresh. A busy LCD still drains its current frame before the pending replacement can be composed.
+//! Active CW Home additionally requests composition every twenty-five observed ticks so a pending symbol is not tied to a 250/500-tick UI preference. Actual frames still wait for the sole LCD transfer to drain. This requests timely observation; it does not guarantee every RF edge will appear on the display.
+//! Source objects are borrowed only during composition. Rendering does not configure RF, change settings, or service watchdogs. Scheduling deadlines are observed ticks, not measurements of display or RF latency.
 
 use super::{boot::Boot, panel::Panel, time::Periodic};
 use crate::drivers::{
@@ -117,8 +95,7 @@ impl Presenter {
         );
     }
 
-    /// Sources are borrowed only while composing a frame. None of their
-    /// operational state is changed by screen rendering.
+    /// Sources are borrowed only while composing a frame. None of their operational state is changed by screen rendering.
     #[inline(never)]
     pub(super) fn render(
         &mut self,

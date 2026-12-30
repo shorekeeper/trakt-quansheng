@@ -1,28 +1,9 @@
 //! Fixed status packets and bounded FIFO collection without device access.
-//!
-//! The wire contains 36 little-endian words, totaling 72 bytes. Words zero
-//! and one contain ASCII TKF1. Word two stores version one in its low byte
-//! and a status selector in its high byte. Word three stores a nonzero
-//! sequence. Words 4..33 are reserved zeroes. Word 34 contains CRC-16/
-//! CCITT-FALSE over the first 68 bytes; word 35 contains terminal A55A.
-//!
-//! Status selectors 1..6 identify CHECK, RECEIVED, COME HERE, WAIT,
-//! READY, and CANCEL. No native Rust structure is serialized. Validation
-//! checks magic, version, selector, sequence, reserved words, CRC, and
-//! terminal before exposing a packet.
-//!
-//! The sequence advances locally for each requested packet and resets on
-//! application restart. There is no station identifier, duplicate filter,
-//! delivery acknowledgement, encryption, or authentication in this format.
-//! A valid packet is an observation, never a command to operate RF or storage.
-//!
-//! Collection accepts exactly 36 words. A new synchronization boundary
-//! discards an incomplete predecessor. A fixed 1000-tick partial-frame
-//! deadline is not extended by additional words. Overflow and expiration
-//! discard the partial frame without interpreting its stale tail.
-//!
-//! This module owns no static RAM and performs no peripheral access.
-//! Hardware FIFO words and event boundaries are supplied by the RF owner.
+//! The wire contains 36 little-endian words, totaling 72 bytes. Words zero and one contain ASCII TKF1. Word two stores version one in its low byte and a status selector in its high byte. Word three stores a nonzero sequence. Words 4..33 are reserved zeroes. Word 34 contains CRC-16/ CCITT-FALSE over the first 68 bytes; word 35 contains terminal A55A.
+//! Status selectors 1..6 identify CHECK, RECEIVED, COME HERE, WAIT, READY, and CANCEL. No native Rust structure is serialized. Validation checks magic, version, selector, sequence, reserved words, CRC, and terminal before exposing a packet.
+//! The sequence advances locally for each requested packet and resets on application restart. There is no station identifier, duplicate filter, delivery acknowledgement, encryption, or authentication in this format. A valid packet is an observation, never a command to operate RF or storage.
+//! Collection accepts exactly 36 words. A new synchronization boundary discards an incomplete predecessor. A fixed 1000-tick partial-frame deadline is not extended by additional words. Overflow and expiration discard the partial frame without interpreting its stale tail.
+//! This module owns no static RAM and performs no peripheral access. Hardware FIFO words and event boundaries are supplied by the RF owner.
 
 pub(crate) const WORDS: usize = 36;
 pub(crate) const STATUS_COUNT: u8 = 6;
@@ -61,8 +42,7 @@ const fn crc_byte(mut crc: u16, value: u8) -> u16 {
     crc
 }
 
-/// The low byte of each FIFO word precedes its high byte. Hardware
-/// scrambling is separate and does not participate in this software CRC.
+/// The low byte of each FIFO word precedes its high byte. Hardware scrambling is separate and does not participate in this software CRC.
 #[inline(never)]
 const fn checksum(words: &[u16; WORDS]) -> u16 {
     let mut crc = 0xFFFFu16;
@@ -140,8 +120,7 @@ impl Collector {
         self.active = false;
     }
 
-    /// Establish a new hardware-reported frame boundary. No old word
-    /// participates unless it is replaced by a word of the new collection.
+    /// Establish a new hardware-reported frame boundary. No old word participates unless it is replaced by a word of the new collection.
     pub(crate) const fn sync(&mut self, now: u32) {
         self.count = 0;
         self.active = true;
@@ -171,9 +150,7 @@ impl Collector {
         }
     }
 
-    /// Return an exact complete capture for TKF1/TKL1 format dispatch.
-    /// Neither format is admitted here. The RF owner validates it after
-    /// collection, before publishing a status or message.
+    /// Return an exact complete capture for TKF1/TKL1 format dispatch. Neither format is admitted here. The RF owner validates it after collection, before publishing a status or message.
     pub(crate) const fn finish_words(&mut self) -> Option<[u16; WORDS]> {
         let result = if self.active && self.count == WORDS {
             Some(self.words)

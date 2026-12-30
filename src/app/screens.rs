@@ -1,16 +1,7 @@
 //! Radio screen composition without device access.
-//!
-//! Ordinary Home is composed by home and re-exported here. Dual Watch Home
-//! belongs to home_dual and is called by Panel directly. This module keeps
-//! TX progress, storage status, About, HAM confirmation, and Controls.
-//!
-//! TX progress uses observed elapsed ticks and the admitted attempt budget.
-//! The microphone display consumes a published REG_64 amplitude observation,
-//! not PCM or measured deviation. Battery voltage is a calibration-based
-//! estimate; RSSI remains a raw indicator.
-//!
-//! Screens render into the caller-owned framebuffer. They neither retune RF,
-//! write settings, acknowledge receive events, nor alter watchdog deadlines.
+//! Ordinary Home is composed by home and re-exported here. Dual Watch Home belongs to home_dual and is called by Panel directly. This module keeps TX progress, storage status, About, HAM confirmation, and Controls.
+//! TX progress uses observed elapsed ticks and the admitted attempt budget. The microphone display consumes a published REG_64 amplitude observation, not PCM or measured deviation. Battery voltage is a calibration-based estimate; RSSI remains a raw indicator.
+//! Screens render into the caller-owned framebuffer. They neither retune RF, write settings, acknowledge receive events, nor alter watchdog deadlines.
 
 use crate::drivers::{
     adc::Reading,
@@ -131,8 +122,7 @@ pub(super) fn transmit(
             }
 
             if appearance.layout == 2 {
-                // Raw register observations for this voice-TX run.
-                // LO is an observed minimum, not an estimated noise floor.
+                // Raw register observations for this voice-TX run. LO is an observed minimum, not an estimated noise floor.
                 frame.text_size(2, 58, b"R", Size::Small);
                 widgets::number(frame, 10, 58, microphone.raw, Size::Small);
                 frame.text_size(38, 58, b"LO", Size::Small);
@@ -215,10 +205,7 @@ pub(super) fn files(
 }
 
 
-/// Build identity with an inverse title panel and variant strip.
-/// Text is drawn before inversion so glyph cells and surrounding background
-/// share the same contrast. No additional font, bitmap, or frame is stored.
-/// The build label uses its actual ASCII cell width for horizontal centering.
+/// Build identity with an inverse title panel and variant strip. Text is drawn before inversion so glyph cells and surrounding background share the same contrast. No additional font, bitmap, or frame is stored. The build label uses its actual ASCII cell width for horizontal centering.
 pub(super) fn about(frame: &mut Frame) {
     frame.clear();
     frame.outline(1, 1, 126, 23, true);
@@ -232,7 +219,15 @@ pub(super) fn about(frame: &mut Frame) {
     frame.text_size(8, 36, b"VERSION", Size::Small);
     frame.text_size(44, 36, crate::build_info::VERSION, Size::Small);
     frame.text_size(8, 44, b"UV-K5 V3 / PY32F071", Size::Small);
-    frame.text_size(8, 51, if cfg!(feature = "cw") {
+    frame.text_size(8, 51, if cfg!(feature = "editor-bench") {
+        b"VARIANT: CW SRAM TEST"
+    } else if cfg!(feature = "editor-overlay") {
+        b"VARIANT: CW OVERLAY"
+    } else if cfg!(feature = "ptt-id") {
+        b"VARIANT: CW ID"
+    } else if cfg!(feature = "cw") && !cfg!(feature = "uart") {
+        b"VARIANT: CW LOCAL"
+    } else if cfg!(feature = "cw") {
         b"VARIANT: CW"
     } else if cfg!(feature = "fsk") {
         b"VARIANT: FSK PROBE"
@@ -268,14 +263,17 @@ pub(super) fn about(frame: &mut Frame) {
         b"VARIANT: COMPACT"
     }, Size::Small);
     frame.invert(4, 50, 120, 7);
-    frame.text_size(2, 58, b"MENU SETUP / EXIT HOME", Size::Small);
+    frame.text_size(2, 58, if cfg!(feature = "flash-read") {
+        b"0 FLASH MAP / 1 UART / EXIT"
+    } else {
+        b"MENU SETUP / EXIT HOME"
+    }, Size::Small);
 }
 
 pub(super) fn ham_warning(frame: &mut Frame, stage: u8) {
     frame.clear();
 
-    // Draw the warning symbol directly; no font-specific punctuation
-    // support or additional bitmap storage is required.
+    // Draw the warning symbol directly; no font-specific punctuation support or additional bitmap storage is required.
     for row in 0..11 {
         frame.pixel(64 - row, 1 + row, true);
         frame.pixel(64 + row, 1 + row, true);
@@ -325,7 +323,7 @@ pub(super) fn help(frame: &mut Frame) {
     let lines: [&[u8]; 7] = [
         b"MENU: OPEN SETTINGS",
         b"UP/DOWN: TUNE OR CHANNEL",
-        b"DIGITS: KHZ / AUTO APPLY",
+        b"DIGITS: 10HZ / MENU ACCEPT",
         b"F TAP: A/B / F HOLD: MONITOR",
         b"STAR: VFO/MR / SIDE2: RX",
         b"SIDE1: LIGHT / EXIT: RX OFF",

@@ -1,25 +1,12 @@
 //! Ordered foreground dispatch over concrete radio and storage owners.
-//!
-//! Each observed tick services UART input and battery acquisition. Memory
-//! and journal progress require no engaged transmitter. Loaded settings,
-//! boot completion, channel staging, user input, confirmed import, autosave,
-//! and file actions precede the RF/audio task.
-//!
-//! RF service chooses one owner and publishes its expected control state
-//! to the watchdog guard. Display preparation advances the LCD and captures
-//! only a stable completed frame. Service and heartbeat events precede new
-//! frame composition. At most eight queued events are consumed per pass.
-//!
-//! The final observation task publishes driver snapshots and optionally
-//! samples the TX amplitude indicator. Mandatory stack checking and foreground
-//! watchdog service remain explicit after it. Timing capture, when compiled,
-//! samples the end only after those protections have run.
-//!
-//! Service and heartbeat use independent 10-tick and 1000-tick deadlines.
-//! Delayed occurrences are counted instead of replayed. TRAKT_RUNTIME exists
-//! only with debug-tools and contains observed tick gaps, not WCET.
+//! Each observed tick services UART input and battery acquisition. Memory and journal progress require no engaged transmitter. Loaded settings, boot completion, channel staging, user input, confirmed import, autosave, and file actions precede the RF/audio task.
+//! RF service chooses one owner and publishes its expected control state to the watchdog guard. Display preparation advances the LCD and captures only a stable completed frame. Service and heartbeat events precede new frame composition. At most eight queued events are consumed per pass.
+//! The final observation task publishes driver snapshots and optionally samples the TX amplitude indicator. Mandatory stack checking and foreground watchdog service remain explicit after it. Timing capture, when compiled, samples the end only after those protections have run.
+//! Service and heartbeat use independent 10-tick and 1000-tick deadlines. Delayed occurrences are counted instead of replayed. TRAKT_RUNTIME exists only with debug-tools and contains observed tick gaps, not WCET.
 
 pub(crate) mod bench;
+#[cfg(feature = "editor-install")]
+pub(crate) mod install;
 mod boot;
 pub(crate) mod time;
 mod events;
@@ -37,6 +24,8 @@ mod multitap;
 mod cw;
 mod tasks;
 mod exchange;
+#[cfg(feature = "flash-read")]
+mod flash_read;
 mod input_task;
 mod dual;
 pub(crate) mod ptt_check;
@@ -51,9 +40,13 @@ mod vox_editor;
 mod spectrum;
 mod menu;
 mod operation;
+#[cfg(feature = "editor-overlay")]
+pub(crate) mod overlay;
 mod panel;
 mod power;
 mod screens;
+mod grid;
+mod s_meter;
 mod home;
 mod home_dual;
 #[cfg(feature = "cw")]
@@ -137,8 +130,7 @@ pub(crate) fn run(clocks: Clocks, mut uart: Tx, mut guard: bench::Guard) -> ! {
     };
     let mut journal = unsafe { Journal::new() };
     let mut panel = unsafe { panel::Panel::new() };
-    // Serialize defaults only after the constructor has returned. Input and
-    // RF dispatch remain unavailable until all foreground owners exist.
+    // Serialize defaults only after the constructor has returned. Input and RF dispatch remain unavailable until all foreground owners exist.
     panel.accept_baseline();
     let mut receiver = Receiver::new();
     let mut transmitter = Transmitter::new();
@@ -170,7 +162,16 @@ pub(crate) fn run(clocks: Clocks, mut uart: Tx, mut guard: bench::Guard) -> ! {
         battery.pump(now);
         if !transmitter.engaged() {
             memory.pump(now);
-            journal.pump(&mut memory, now);
+
+            #[cfg(feature = "editor-overlay")]
+            let editor_owned = panel.editor_owned();
+
+            #[cfg(not(feature = "editor-overlay"))]
+            let editor_owned = false;
+
+            if !editor_owned || journal.busy() {
+                journal.pump(&mut memory, now);
+            }
         }
 
         let boot_finished = boot.poll(
@@ -194,12 +195,20 @@ pub(crate) fn run(clocks: Clocks, mut uart: Tx, mut guard: bench::Guard) -> ! {
             redraw_pending = true;
         }
 
-        redraw_pending |= exchange::stage(
-            now,
-            !boot.active() && !boot_sound.active() && !feedback.busy(),
-            &input, &mut uart, &mut panel, &mut receiver,
-            &mut transmitter, &journal,
-        );
+        #[cfg(feature = "editor-overlay")]
+        let editor_owned = panel.editor_owned();
+
+        #[cfg(not(feature = "editor-overlay"))]
+        let editor_owned = false;
+
+        if !editor_owned {
+            redraw_pending |= exchange::stage(
+                now,
+                !boot.active() && !boot_sound.active() && !feedback.busy(),
+                &input, &mut uart, &mut panel, &mut receiver,
+                &mut transmitter, &journal,
+            );
+        }
 
         redraw_pending |= input_task::poll(
             now,
@@ -218,6 +227,35 @@ pub(crate) fn run(clocks: Clocks, mut uart: Tx, mut guard: bench::Guard) -> ! {
             &input, &mut uart, &mut panel, &transmitter, &journal,
         );
 
+        #[cfg(feature = "flash-read")]
+        if let Some(local) = panel.take_flash_read().filter(|_| {
+            !boot.active() && !boot_sound.active() && !feedback.busy()
+                && !transmitter.engaged() && !journal.busy()
+                && memory.view().ready && memory.view().error == 0
+                && !input.ptt() && !input.raw_ptt()
+                && uart.inspection_available()
+        }) {
+            // The inspection loop is terminal. No journal operation, receiver pump, or transmitter request can follow this handoff.
+            transmitter.disarm();
+            receiver.suspend_for_tx();
+            guard.transmitter_controls(None);
+            guard.receiver_owned(false);
+
+            if let Err(error) = crate::drivers::bk4829::verify() {
+                crate::startup::stop(error);
+            }
+
+            let flash = match memory.journal_flash() {
+                Some(flash) => flash,
+                None => crate::startup::stop(0x8305),
+            };
+
+            flash_read::run(
+                flash, &mut uart, &mut display, frame,
+                &mut guard, &mut diagnostics, local,
+            );
+        }
+
         panel.autosave_poll(
             now,
             !boot.active()
@@ -234,8 +272,16 @@ pub(crate) fn run(clocks: Clocks, mut uart: Tx, mut guard: bench::Guard) -> ! {
         redraw_pending |= tasks::files(
             now, &mut panel, &mut journal, &mut transmitter,
         );
-        // Recovery tests exist only with debug-tools; elsewhere the request
-        // path compiles away and no menu entry can create one.
+
+        // An editor may be selected by the final input event of this pass. Begin replacing its window only after the input call has returned. Normal RF, LCD, keyboard and watchdog servicing remain scheduled.
+        #[cfg(feature = "editor-overlay")]
+        if !boot.active() && !journal.busy()
+            && !transmitter.engaged() && !boot_sound.active()
+            && panel.editor_owned()
+        {
+            redraw_pending |= panel.editor_pump(now, &mut memory);
+        }
+        // Recovery tests exist only with debug-tools; elsewhere the request path compiles away and no menu entry can create one.
         let debug_test = if cfg!(feature = "debug-tools") {
             panel.take_test_action()
         } else {

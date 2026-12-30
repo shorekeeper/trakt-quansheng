@@ -1,23 +1,7 @@
 //! Saved presentation choices in one checked word.
-//!
-//! Bits 0..16 retain the base presentation fields. Three four-bit row
-//! assignments occupy 17..28. Row B is XOR-coded with one and row C with
-//! two, so a zero extension selects Auto 1, Auto 2, Auto 3. Historical
-//! presentation words therefore retain useful defaults without a write.
-//! Bits 29..31 and unknown field values are rejected.
-//!
-//! Auto rows select TX/detail/meter for ordinary reception and RX text,
-//! TX text, and key status for CW. Explicit assignments may duplicate or
-//! hide rows. They do not move the fixed identity, primary field, or warning
-//! footer, and cannot conceal those operational warnings.
-//! Changing presentation does not configure RF.
-//!
-//! Layout: Clean, Panel, Detail. Primary: frequency or channel name.
-//! Detail: profile, raw signal, battery, other VFO, uptime, or hidden.
-//! Meter: hidden, continuous bar, or segments.
-//! Battery: icon, voltage, or hidden. Menu: cursor, inverse, or outline.
-//! Beeps: off, keys, actions, or all. TX visual: off, level, or history.
-//! Hints controls optional explanations, not error or policy warnings.
+//! Bits 0..16 retain the base presentation fields. Three four-bit row assignments occupy 17..28. Row B is XOR-coded with one and row C with two, so a zero extension selects Auto 1, Auto 2, Auto 3. Historical presentation words therefore retain useful defaults without a write. Bits 29..31 and unknown field values are rejected.
+//! Auto rows select TX/detail/meter for ordinary reception and RX text, TX text, and key status for CW. Explicit assignments may duplicate or hide rows. They do not move the fixed identity, primary field, or warning footer, and cannot conceal those operational warnings. Changing presentation does not configure RF.
+//! Layout: Clean, Panel, Detail. Primary: frequency or channel name. Detail: profile, raw signal, battery, other VFO, uptime, or hidden. Meter: hidden, continuous raw bar, raw segments, or estimated S-units. The two-bit meter field occupies bits 6..7. Its complete vocabulary is presentation-only and never supplies a squelch or decoder threshold. Battery: icon, voltage, or hidden. Menu: cursor, inverse, or outline. Beeps: off, keys, actions, or all. TX visual: off, level, or history. Hints controls optional explanations, not error or policy warnings.
 
 use super::menu::Setting;
 
@@ -66,8 +50,7 @@ impl Settings {
             | (((self.rows[2] ^ 2) as u32) << 25)
     }
 
-    /// Decode the complete presentation word through one runtime boundary.
-    /// Snapshot admission and Panel restoration use identical field checks.
+    /// Decode the complete presentation word through one runtime boundary. Snapshot admission and Panel restoration use identical field checks.
     #[inline(never)]
     pub(crate) const fn decode(word: u32) -> Option<Self> {
         let value = Self {
@@ -93,7 +76,6 @@ impl Settings {
             || value.rows[2] >= 14
             || value.layout > 2
             || value.detail > 5
-            || value.meter > 2
             || value.battery > 2
             || value.menu > 2
             || value.tx_visual > 2
@@ -109,7 +91,7 @@ impl Settings {
             Setting::HomeLayout if value < 3 => self.layout = value as u8,
             Setting::HomePrimary if value < 2 => self.primary = value as u8,
             Setting::HomeDetail if value < 6 => self.detail = value as u8,
-            Setting::HomeMeter if value < 3 => self.meter = value as u8,
+            Setting::HomeMeter if value < 4 => self.meter = value as u8,
             Setting::BatteryDisplay if value < 3 => self.battery = value as u8,
             Setting::MenuStyle if value < 3 => self.menu = value as u8,
             Setting::UiBeep if value < 4 => self.beeps = value as u8,
@@ -143,7 +125,25 @@ const _: () = {
     assert!(Settings::decode(1 << 29).is_none());
     assert!(Settings::decode(3).is_none());
     assert!(Settings::decode(6 << 3).is_none());
-    assert!(Settings::decode(3 << 6).is_none());
+    let meter = match Settings::decode(3 << 6) {
+        Some(value) => value,
+        None => panic!("S-meter selection rejected"),
+    };
+
+    assert!(meter.meter == 3);
+
+    let mut selected = Settings::new();
+    assert!(selected.configure(Setting::HomeMeter, 3));
+    assert!(!selected.configure(Setting::HomeMeter, 4));
+    assert!(selected.meter == 3);
+    assert!(selected.word() & !(3 << 6) == original.word() & !(3 << 6));
+
+    let decoded = match Settings::decode(selected.word()) {
+        Some(value) => value,
+        None => panic!("S-meter roundtrip rejected"),
+    };
+
+    assert!(decoded.meter == 3);
     assert!(Settings::decode(3 << 8).is_none());
     assert!(Settings::decode(3 << 10).is_none());
     assert!(Settings::decode(3 << 14).is_none());

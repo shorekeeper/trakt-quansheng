@@ -1,10 +1,7 @@
 #![deny(warnings)]
 
 //! Execute production CW timing code on the installed Windows host target.
-//!
-//! The two small vocabulary modules provide the exact contracts consumed
-//! by cw.rs. Radio register code is not compiled or executed by this harness.
-//! No dependency, device, audio, RF, or firmware version is involved.
+//! The two small vocabulary modules provide the exact contracts consumed by cw.rs. Radio register code is not compiled or executed by this harness. No dependency, device, audio, RF, or firmware version is involved.
 
 mod app {
     pub(crate) mod time {

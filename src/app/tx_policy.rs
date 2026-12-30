@@ -1,21 +1,8 @@
 //! Technical TX envelope, separate from receiver tuning and calibration.
-//!
-//! HAM mode admits occupied frequency margins within 144..146 MHz and
-//! 433..440 MHz. The omitted 430..433 MHz segment is a conservative choice
-//! because the firmware has no location input for its regional restriction.
-//! These intervals do not validate operator credentials, service priority,
-//! mode-specific allocations, station identification, or measured emissions.
-//!
-//! LPD and PMR grids are classified for diagnostics, not enabled as a
-//! license-exempt service. LPD frequencies overlap the amateur allocation:
-//! passing as amateur operation does not prove 10 mW LPD compliance.
-//! PMR metadata uses the conservative eight-channel 446.0..446.1 MHz grid.
-//! No PA code is treated as proof of an ERP limit or equipment conformity.
-//!
-//! Disabling HAM removes this allocation filter only. Frequency remains
-//! inside the existing VHF/UHF hardware envelope, with an edge margin.
-//! FM margins are conservative tuning guards, not measured occupied bandwidth.
-//! RX never consults this module.
+//! HAM mode admits the existing amateur ranges with occupied-frequency margins. The additional analog PMR446 exception requires an exact grid center, the narrow FM preset, LOW1, and an eligible manual voice context. A frequency between adjacent PMR centers never qualifies by proximity.
+//! The RF owner supplies the voice-context decision separately from the frequency check. CW, FSK, automatic voice, shifted AM, and unequal RX/TX frequencies cannot obtain the PMR exception. Ordinary amateur operation keeps its independent route and power choices.
+//! LPD centers overlap the amateur allocation. Their diagnostic labels do not imply low-power service compliance. LOW1 is a calibrated PA-code selection, not a measured ERP limit. Firmware cannot establish antenna conformity, regulatory authorization, or actual occupied bandwidth.
+//! Disabling HAM removes this allocation filter only. Frequency remains inside the existing VHF/UHF hardware envelope, with an edge margin. FM margins are conservative tuning guards, not measured occupied bandwidth. RX never consults this module.
 
 const HAM_RANGES: [(u32, u32); 2] = [
     (144_000_000, 146_000_000),
@@ -27,13 +14,7 @@ const HARDWARE_RANGES: [(u32, u32); 2] = [
     (400_000_000, 470_000_000),
 ];
 
-const LPD_FIRST: u32 = 433_075_000;
-const LPD_LAST: u32 = 434_775_000;
-const LPD_STEP: u32 = 25_000;
-
-const PMR_FIRST: u32 = 446_006_250;
-const PMR_LAST: u32 = 446_093_750;
-const PMR_STEP: u32 = 12_500;
+use super::grid::{lpd, pmr};
 
 const fn contains(frequency: u32, margin: u32, ranges: &[(u32, u32)]) -> bool {
     let mut index = 0;
@@ -47,27 +28,35 @@ const fn contains(frequency: u32, margin: u32, ranges: &[(u32, u32)]) -> bool {
     false
 }
 
-const fn grid(frequency: u32, first: u32, last: u32, step: u32) -> bool {
-    frequency >= first && frequency <= last
-        && (frequency - first) % step == 0
-}
-
+/// Diagnostic classification is independent of the admission result.
 pub(crate) const fn service(frequency: u32) -> &'static [u8] {
-    if grid(frequency, PMR_FIRST, PMR_LAST, PMR_STEP) {
-        b"PMR GRID / NOT CERTIFIED"
-    } else if grid(frequency, LPD_FIRST, LPD_LAST, LPD_STEP) {
+    if pmr(frequency).is_some() {
+        b"PMR: NFM LOW1 VOICE SIMPLEX"
+    } else if lpd(frequency).is_some() {
         b"LPD GRID / POWER UNMEASURED"
     } else {
         b"VERIFY SERVICE AUTHORIZATION"
     }
 }
 
-#[inline(never)]
+/// The ordinary allocation check cannot admit a PMR exception without the transmitter owner's separate manual-voice context.
 pub(crate) const fn check(
     frequency: u32,
     narrow: bool,
     ham: bool,
     power: u8,
+) -> Result<(), u32> {
+    check_mode(frequency, narrow, ham, power, false)
+}
+
+/// Hardware bounds and ten-hertz representation apply regardless of HAM. The narrow PMR exception cannot enlarge the hardware envelope. LOW1 identifies index zero in tx_options, not a guaranteed radiated power.
+#[inline(never)]
+pub(crate) const fn check_mode(
+    frequency: u32,
+    narrow: bool,
+    ham: bool,
+    power: u8,
+    manual_voice: bool,
 ) -> Result<(), u32> {
     if power >= crate::app::tx_options::POWER_COUNT {
         return Err(0x7604);
@@ -81,9 +70,16 @@ pub(crate) const fn check(
         return Err(0x7602);
     }
     if ham && !contains(frequency, margin, &HAM_RANGES) {
-        return Err(0x7601);
+        if !manual_voice || !narrow || power != 0 || pmr(frequency).is_none() {
+            return Err(0x7601);
+        }
     }
     Ok(())
+}
+
+/// Exact center classification for the admitted transmitter's tail policy. The caller remains responsible for the complete allocation check.
+pub(crate) const fn pmr_center(frequency: u32) -> bool {
+    pmr(frequency).is_some()
 }
 
 pub(crate) const fn power_name(power: u8) -> &'static [u8] {
@@ -107,12 +103,16 @@ pub(crate) const fn reason(error: u32) -> &'static [u8] {
         0x700D => b"INVALID TX SIGNAL",
         0x700E => b"SELECTED RX CHECK TIMEOUT",
         0x700F => b"AM PROFILE / RECEIVE ONLY",
-        // Codes produced only by optional modules are guarded, so an absent
-        // module carries no reason text. 0x7A05 reports the absence itself.
+        // Codes produced only by optional modules are guarded, so an absent module carries no reason text. 0x7A05 reports the absence itself.
         0x7010 if cfg!(feature = "fam") => b"INVALID SLOPECAST SETTINGS",
         0x7011 if cfg!(feature = "fam") => b"SC-FM REQUIRES SIMPLEX",
         0x7012 if cfg!(feature = "fam") => b"SC-FM SHIFT OUT OF TX BAND",
         0x7013 if cfg!(feature = "fam") => b"SC-FM REQUEST MISMATCH",
+        0x7810 if cfg!(feature = "ptt-id") => b"ID MODEM CONFLICT",
+        0x7811 if cfg!(feature = "ptt-id") => b"ID RX CHECK FAILED",
+        0x7812 if cfg!(feature = "ptt-id") => b"INVALID STATION ID",
+        0x7813 if cfg!(feature = "ptt-id") => b"ID TX TIMEOUT",
+        0x7814 if cfg!(feature = "ptt-id") => b"ID TX CHECK FAILED",
         0x7801 if cfg!(feature = "fsk") => b"FSK: NFM SIMPLEX REQUIRED",
         0x7802 if cfg!(feature = "fsk") => b"FSK RESOURCE OWNER CONFLICT",
         0x7803 if cfg!(feature = "fsk") => b"FSK LOCAL TX TIMEOUT",
@@ -162,11 +162,52 @@ const _: () = {
     assert!(check(433_500_000, true, false, 13).is_ok());
     assert!(matches!(check(433_500_000, true, false, 14), Err(0x7604)));
 
-    assert!(grid(433_075_000, LPD_FIRST, LPD_LAST, LPD_STEP));
-    assert!(grid(434_775_000, LPD_FIRST, LPD_LAST, LPD_STEP));
-    assert!(grid(433_500_000, LPD_FIRST, LPD_LAST, LPD_STEP));
-    assert!(!grid(433_512_500, LPD_FIRST, LPD_LAST, LPD_STEP));
-    assert!(grid(446_006_250, PMR_FIRST, PMR_LAST, PMR_STEP));
-    assert!(grid(446_093_750, PMR_FIRST, PMR_LAST, PMR_STEP));
-    assert!(!grid(446_100_000, PMR_FIRST, PMR_LAST, PMR_STEP));
+    let mut channel = 0;
+    while channel < 16 {
+        let frequency = 446_006_250 + channel * 12_500;
+
+        assert!(check_mode(frequency, true, true, 0, true).is_ok());
+        assert!(matches!(
+            check_mode(frequency, false, true, 0, true), Err(0x7601),
+        ));
+        assert!(matches!(
+            check_mode(frequency, true, true, 0, false), Err(0x7601),
+        ));
+        assert!(matches!(
+            check_mode(frequency - 10, true, true, 0, true), Err(0x7601),
+        ));
+        assert!(matches!(
+            check_mode(frequency + 10, true, true, 0, true), Err(0x7601),
+        ));
+
+        let mut power = 1;
+        while power < crate::app::tx_options::POWER_COUNT {
+            assert!(matches!(
+                check_mode(frequency, true, true, power, true), Err(0x7601),
+            ));
+            power += 1;
+        }
+
+        channel += 1;
+    }
+
+    assert!(matches!(
+        check_mode(446_000_000, true, true, 0, true), Err(0x7601),
+    ));
+    assert!(matches!(
+        check_mode(446_100_000, true, true, 0, true), Err(0x7601),
+    ));
+    assert!(matches!(
+        check_mode(446_200_000, true, true, 0, true), Err(0x7601),
+    ));
+    assert!(matches!(
+        check_mode(446_006_251, true, true, 0, true), Err(0x7602),
+    ));
+    assert!(matches!(
+        check_mode(446_006_250, true, true, 14, true), Err(0x7604),
+    ));
+
+    // Amateur operation retains its existing width and power vocabulary.
+    assert!(check_mode(145_500_000, false, true, 13, false).is_ok());
+    assert!(check_mode(433_500_000, false, true, 13, false).is_ok());
 };

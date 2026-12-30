@@ -1,30 +1,9 @@
 //! BK4829 VOX comparator under one concrete RX or voice-TX owner.
-//!
-//! Register programming follows the supplied UV-K5 V3 BK4829 reference port:
-//! REG_46 is A000 OR the eleven-bit opening threshold; REG_79 is 1800 OR
-//! the closing threshold. REG_7A retains the reference word 289A. Its
-//! contradictory delay comment is not used as a timing specification.
-//! REG_31 bit two enables VOX. Neither REG_71 nor MIC ADC is configured.
-//!
-//! The application reference starts its voice request on event 0010 and
-//! clears voice on 0020, despite their LOST/FOUND compatibility names.
-//! Both events together clear voice. An actual event establishes the latch;
-//! silence is not invented from a zero register read after initialization.
-//!
-//! Receiver shares one event read with directional signaling. Voice TX has
-//! exclusive event ownership and uses pump. No second event consumer exists
-//! on either path. FSK, CW, local sound, and packet tails exclude this owner.
-//! MASK belongs to the enclosing event-mask owner, not this configuration.
-//!
-//! Activation captures three passive registers, programs thresholds and delay,
-//! then enables bit two. Cleanup clears that bit before restoring the passive
-//! registers. It never restores an enabled comparator or changes the event
-//! mask, frequency, PA, RF links, AF selection, amplifier, or microphone gain.
-//!
-//! Observations are sampled no more than once per ten nominal ticks. Getter
-//! freshness is limited to twenty ticks. Register checks verify retention,
-//! not acoustic sensitivity, electrical microphone activity, or RF emissions.
-//! A bus or configuration mismatch is returned to the existing RF owner.
+//! Register programming follows the supplied UV-K5 V3 BK4829 reference port: REG_46 is A000 OR the eleven-bit opening threshold; REG_79 is 1800 OR the closing threshold. REG_7A retains the reference word 289A. Its contradictory delay comment is not used as a timing specification. REG_31 bit two enables VOX. Neither REG_71 nor MIC ADC is configured.
+//! The application reference starts its voice request on event 0010 and clears voice on 0020, despite their LOST/FOUND compatibility names. Both events together clear voice. An actual event establishes the latch; silence is not invented from a zero register read after initialization.
+//! Receiver shares one event read with directional signaling. Voice TX has exclusive event ownership and uses pump. No second event consumer exists on either path. FSK, CW, local sound, and packet tails exclude this owner. MASK belongs to the enclosing event-mask owner, not this configuration.
+//! Activation captures three passive registers, programs thresholds and delay, then enables bit two. Cleanup clears that bit before restoring the passive registers. It never restores an enabled comparator or changes the event mask, frequency, PA, RF links, AF selection, amplifier, or microphone gain.
+//! Observations are sampled no more than once per ten nominal ticks. Getter freshness is limited to twenty ticks. Register checks verify retention, not acoustic sensitivity, electrical microphone activity, or RF emissions. A bus or configuration mismatch is returned to the existing RF owner.
 
 use super::{read, write};
 use crate::app::time::reached;
@@ -74,8 +53,7 @@ impl Detector {
         self.active
     }
 
-    /// Exact installed comparator choice. A nonzero-to-nonzero change
-    /// requires the same muted reconfiguration as an enable transition.
+    /// Exact installed comparator choice. A nonzero-to-nonzero change requires the same muted reconfiguration as an enable transition.
     pub(crate) const fn matches(&self, threshold: u16) -> bool {
         if self.active {
             self.threshold == threshold
@@ -131,8 +109,7 @@ impl Detector {
         self.sample = None;
     }
 
-    /// Receiver supplies the complete event set already consumed for tones.
-    /// No register read or independent acknowledgement occurs here.
+    /// Receiver supplies the complete event set already consumed for tones. No register read or independent acknowledgement occurs here.
     pub(crate) fn observe(&mut self, now: u32, events: u16) {
         if !self.active {
             return;

@@ -6,7 +6,7 @@ param(
     [string[]]$Skip = @(),
     [string]$Assign = '',
     [switch]$IgnoreIncrement,
-    [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw', 'cw-debug', 'all')][string]$Variant = 'all'
+    [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw-id', 'cw-local', 'cw', 'cw-debug', 'all')][string]$Variant = 'all'
 )
 
 $ErrorActionPreference = 'Stop'

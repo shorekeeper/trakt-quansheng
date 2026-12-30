@@ -1,17 +1,7 @@
 //! Diagnostic screen composition with separate basic and extended admission.
-//!
-//! diagnostics retains Stack, Power, Last fault, and available UART screens.
-//! They use mandatory observations or normal operational driver data rather
-//! than requiring optional debugger snapshots. debug-tools additionally
-//! admits input, calibration, receiver, timing, and memory-layout screens.
-//!
-//! Radio controls, storage status, About, and Help remain outside this module.
-//! Drawing neither performs recovery tests nor configures RF. Constant
-//! feature guards at Panel dispatch select the runtime call paths while the
-//! complete renderer source remains type-checked with warnings denied.
-//!
-//! Feature selection does not remove stack checking, watchdog service,
-//! failure capture, transmitter deadlines, or device-control verification.
+//! diagnostics retains Stack, Power, Last fault, and available UART screens. They use mandatory observations or normal operational driver data rather than requiring optional debugger snapshots. debug-tools additionally admits input, calibration, receiver, timing, and memory-layout screens.
+//! Radio controls, storage status, About, and Help remain outside this module. Drawing neither performs recovery tests nor configures RF. Constant feature guards at Panel dispatch select the runtime call paths while the complete renderer source remains type-checked with warnings denied.
+//! Feature selection does not remove stack checking, watchdog service, failure capture, transmitter deadlines, or device-control verification.
 
 use crate::drivers::{
     adc::Reading,
@@ -209,8 +199,7 @@ pub(super) fn radio(frame: &mut Frame, receiver: View, sql: u8) {
             82, 20, if receiver.signal { b"ON" } else { b"OFF" }, Size::Small,
         );
 
-        // Hexadecimal register values. 02 retains the last nonzero event;
-        // SEEN accumulates all event bits since the last gate reset.
+        // Hexadecimal register values. 02 retains the last nonzero event; SEEN accumulates all event bits since the last gate reset.
         frame.text_size(2, 29, b"0C", Size::Small);
         frame.hex(14, 28, receiver.tone_debug[0] as u32);
         frame.text_size(68, 29, b"02", Size::Small);

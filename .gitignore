@@ -1,5 +1,7 @@
 /target
 /target/
+releases/
+link/
 /.trakt_trace/
 /reports/
 /.traktrc

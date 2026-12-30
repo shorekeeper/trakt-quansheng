@@ -24,6 +24,21 @@ function Invoke-TraktCwTests {
         foreach ($probe in @(
             @{ Source = 'cw_probe.rs'; Name = 'cw-tests'; Label = 'CW timing' },
             @{
+                Source = 'ptt_id_probe.rs'
+                Name = 'ptt-id-tests'
+                Label = 'MDC1200 and TID16 codecs'
+            },
+            @{
+                Source = 'editor_load_probe.rs'
+                Name = 'editor-load-tests'
+                Label = 'Editor image transfer'
+            },
+            @{
+                Source = 'flash_request_probe.rs'
+                Name = 'flash-request-tests'
+                Label = 'Flash inspection framing'
+            },
+            @{
                 Source = 'cw_breakin_probe.rs'
                 Name = 'cw-breakin-tests'
                 Label = 'CW receive-window registers'

@@ -1,9 +1,5 @@
 //! Small drawing primitives shared by menus and radio screens.
-//!
-//! Meter extents are integer fractions with explicit saturation. Their scale
-//! is supplied by the caller; the RSSI widget is not a calibrated S-meter.
-//! Scrollbar geometry describes a visible window, not a pointer position.
-//! None of these functions allocates storage or retains a framebuffer borrow.
+//! Meter extents are integer fractions with explicit saturation. Their scale is supplied by the caller; the RSSI widget is not a calibrated S-meter. Scrollbar geometry describes a visible window, not a pointer position. None of these functions allocates storage or retains a framebuffer borrow.
 
 use super::{font::Size, Frame};
 
@@ -15,9 +11,7 @@ pub(crate) const fn extent(value: u32, maximum: u32, width: u32) -> u32 {
     value * width / maximum
 }
 
-/// Ten-hertz display precision. Frequencies below 1000 MHz use three MHz
-/// digits; larger values use four. No significant MHz digit is discarded.
-/// The returned start index omits only the unused leading zero cell.
+/// Ten-hertz display precision. Frequencies below 1000 MHz use three MHz digits; larger values use four. No significant MHz digit is discarded. The returned start index omits only the unused leading zero cell.
 const fn frequency_text(hertz: u32) -> ([u8; 10], usize) {
     let mhz = hertz / 1_000_000;
     let mut fraction = hertz % 1_000_000 / 10;
@@ -37,12 +31,10 @@ const fn frequency_text(hertz: u32) -> ([u8; 10], usize) {
     (text, if mhz < 1000 { 1 } else { 0 })
 }
 
-/// Runtime formatting remains behind one call boundary for all screens.
-/// Coordinates and glyph size remain arguments rather than separate renderers.
+/// Runtime formatting remains behind one call boundary for all screens. Coordinates and glyph size remain arguments rather than separate renderers.
 #[inline(never)]
 pub(crate) fn frequency(frame: &mut Frame, x: i16, y: i16, hertz: u32, size: Size) {
-    // Every large frequency, including TX, uses the same native digit path.
-    // Small and Normal fields retain their existing precision and geometry.
+    // Every large frequency, including TX, uses the same native digit path. Small and Normal fields retain their existing precision and geometry.
     if matches!(size, Size::Large) {
         frequency_big(frame, x, y, hertz);
         return;
@@ -52,9 +44,7 @@ pub(crate) fn frequency(frame: &mut Frame, x: i16, y: i16, hertz: u32, size: Siz
     frame.text_size(x, y, &text[start..], size);
 }
 
-/// MHz and three fractional digits in the 14-pixel digit font, then the
-/// ten-hertz pair in Normal cells on the same baseline (rows y+7..y+13).
-/// Width is 76 pixels below 1000 MHz and 86 from 1000 MHz.
+/// MHz and three fractional digits in the 14-pixel digit font, then the ten-hertz pair in Normal cells on the same baseline (rows y+7..y+13). Width is 76 pixels below 1000 MHz and 86 from 1000 MHz.
 #[inline(never)]
 pub(crate) fn frequency_big(frame: &mut Frame, x: i16, y: i16, hertz: u32) {
     let (text, start) = frequency_text(hertz);
@@ -62,8 +52,7 @@ pub(crate) fn frequency_big(frame: &mut Frame, x: i16, y: i16, hertz: u32) {
     frame.text_size(after, y + 7, &text[8..], Size::Normal);
 }
 
-/// Decimal digits without field padding. The runtime boundary favors sharing
-/// the conversion loop across menus, measurements, and diagnostic screens.
+/// Decimal digits without field padding. The runtime boundary favors sharing the conversion loop across menus, measurements, and diagnostic screens.
 #[inline(never)]
 pub(crate) const fn number(
     frame: &mut Frame, x: i16, y: i16, mut value: u32, size: Size,
@@ -79,9 +68,7 @@ pub(crate) const fn number(
     frame.text_size(x, y, bytes.split_at(start).1, size);
 }
 
-/// Eight uppercase hexadecimal cells, including leading zeroes. Font size
-/// and coordinates remain arguments so diagnostic fields and compact CW
-/// errors share one conversion. No padding or additional field is cleared.
+/// Eight uppercase hexadecimal cells, including leading zeroes. Font size and coordinates remain arguments so diagnostic fields and compact CW errors share one conversion. No padding or additional field is cleared.
 #[inline(never)]
 pub(crate) const fn hex(
     frame: &mut Frame, x: i16, y: i16, value: u32, size: Size,
@@ -112,8 +99,7 @@ pub(crate) fn bar(
     frame.fill(x + 1, y + 1, filled as u16, height - 2, true);
 }
 
-/// Twelve raw-RSSI segments in a five-pixel row. The caller supplies its
-/// top coordinate; the widget retains no position or measurement history.
+/// Twelve raw-RSSI segments in a five-pixel row. The caller supplies its top coordinate; the widget retains no position or measurement history.
 pub(crate) fn signal(frame: &mut Frame, y: i16, value: u32) {
     let filled = extent(value, 511, 12);
     for index in 0..12 {
@@ -137,8 +123,7 @@ pub(crate) const fn thumb(total: usize, first: usize, visible: usize) -> (u16, u
     ((first * (39 - height) / maximum) as u16, height as u16)
 }
 
-/// Draws the track and checked window thumb through a shared runtime entry.
-/// Geometry remains a function of the supplied list and visible window.
+/// Draws the track and checked window thumb through a shared runtime entry. Geometry remains a function of the supplied list and visible window.
 #[inline(never)]
 pub(crate) fn scrollbar(frame: &mut Frame, total: usize, first: usize, visible: usize) {
     let (offset, height) = thumb(total, first, visible);
@@ -146,14 +131,12 @@ pub(crate) fn scrollbar(frame: &mut Frame, total: usize, first: usize, visible: 
     frame.fill(124, 11 + offset as i16, 3, height, true);
 }
 
-/// A four-segment voltage-range indicator, not remaining-capacity percent.
-/// The displayed span is 6.30..8.40 V; unavailable data shows a question mark.
+/// A four-segment voltage-range indicator, not remaining-capacity percent. The displayed span is 6.30..8.40 V; unavailable data shows a question mark.
 pub(crate) fn battery(frame: &mut Frame, millivolts: Option<u32>) {
     battery_at(frame, 80, millivolts);
 }
 
-/// The same indicator at a caller-selected left edge on rows 0..7.
-/// It occupies sixteen columns including the two-pixel terminal.
+/// The same indicator at a caller-selected left edge on rows 0..7. It occupies sixteen columns including the two-pixel terminal.
 pub(crate) fn battery_at(frame: &mut Frame, x: i16, millivolts: Option<u32>) {
     frame.outline(x, 0, 14, 8, true);
     frame.fill(x + 14, 2, 2, 4, true);
@@ -225,8 +208,7 @@ pub(crate) fn badge(frame: &mut Frame, x: i16, y: i16, label: &[u8]) {
 }
 
 
-/// HH:MM:SS from whole seconds. Values from 100 hours upward show 99:59:59,
-/// a saturated display, not an elapsed-time measurement.
+/// HH:MM:SS from whole seconds. Values from 100 hours upward show 99:59:59, a saturated display, not an elapsed-time measurement.
 pub(crate) const fn clock_text(seconds: u32) -> [u8; 8] {
     let seconds = if seconds > 359_999 { 359_999 } else { seconds };
     let hours = seconds / 3600;

@@ -1,67 +1,16 @@
 //! CW envelope qualification and bounded Morse text decoding.
-//!
-//! Envelope consumes raw nine-bit RSSI observations. Opening and closing
-//! use separate supplied thresholds and require five observed ticks of
-//! persistence. A service gap above twenty ticks discards qualification.
-//! Optional speaker admission remains open for fifteen ticks after a
-//! qualified mark ends. This is an RSSI gate, not an audio-frequency filter.
-//!
-//! Decoder consumes qualified mark/space observations. Its speed is the
-//! selected 5..35 WPM, shared with the electronic keyer. It does not estimate
-//! speed, identify a station, or decode audio-frequency tones carried by a
-//! continuous FM carrier. A transmitter with a different speed requires
-//! adjusting the selection.
-//!
-//! Dot duration is round(1200 / WPM) observed ticks. Marks below one quarter
-//! of that duration are ignored. Marks below two units are dots; marks from
-//! two through five units are dashes. Longer marks invalidate the symbol.
-//! Three units of space complete a character; seven insert one word space.
-//! Letters, digits, and common punctuation occupy a fixed six-element tree.
-//! Unsupported or malformed symbols produce a question mark.
-//!
-//! The first asserted observation after construction or synchronization loss
-//! is not a complete mark and is discarded. A gap above twenty ticks drops
-//! the pending symbol rather than treating missing observations as silence.
-//! Suspension preserves completed text but discards partial timing.
-//!
-//! cw-debug and host fixtures additionally retain completed qualified
-//! mark/space durations and the maximum observed sample interval. Ordinary
-//! firmware stores neither those counters nor their transition timestamps.
-//! Contact filtering, stale-sample rejection, and audio-tail timing remain
-//! operational independently of these diagnostic observations.
-//!
-//! Probe combines those optional durations with the receiver's cached raw
-//! RSSI and thresholds. Durations use qualified transitions, not measured
-//! RF edges. The first partial interval after reset is omitted. A stale
-//! interval clears durations but remains visible in the maximum-gap value.
-//! Probe changes no detection threshold.
-//!
-//! live projects the pending symbol without changing decoder state or text.
-//! Completed elements appear immediately. A currently observed mark first
-//! projects as a dot and changes to a dash at two units; unknown or oversized
-//! sequences project a question mark. This is a provisional character, not a
-//! prediction of additional elements. It disappears when emit commits the
-//! final character. Initial partial and stale marks cannot create a preview.
-//!
-//! Each decoder additionally owns an eighteen-cell display line containing
-//! committed characters only. Cells never shift. After the line fills, the
-//! next non-space character clears that line and starts at column zero.
-//! Leading spaces and spaces beyond a full line are omitted from this
-//! display projection, not from retained history. Suspension preserves the
-//! line; explicit clear resets it. RX and TX advance independently.
-//!
-//! RX and TX use separate display lines and timing instances. Firmware
-//! retains the last committed byte for session separation, not another
-//! scrolling history. Host fixtures additionally observe the emitted stream
-//! through a twenty-eight-character reference history.
-//!
-//! end separates TX sessions with a space and flushes only fully observed,
-//! completed marks. That separator denotes a session boundary, not a measured
-//! Morse word gap. A separator omitted at the full display-line boundary
-//! still updates the last committed byte and cannot repeat on the next end.
-//!
-//! These objects perform no peripheral access and cannot authorize RF.
-//! All durations refer to observed foreground ticks, not measured RF time.
+//! Envelope consumes raw nine-bit RSSI observations. Opening and closing use separate supplied thresholds and require five observed ticks of persistence. A service gap above twenty ticks discards qualification. Optional speaker admission remains open for fifteen ticks after a qualified mark ends. This is an RSSI gate, not an audio-frequency filter.
+//! Decoder consumes qualified mark/space observations. Its speed is the selected 5..35 WPM, shared with the electronic keyer. It does not estimate speed, identify a station, or decode audio-frequency tones carried by a continuous FM carrier. A transmitter with a different speed requires adjusting the selection.
+//! Dot duration is round(1200 / WPM) observed ticks. Marks below one quarter of that duration are ignored. Marks below two units are dots; marks from two through five units are dashes. Longer marks invalidate the symbol. Three units of space complete a character; seven insert one word space. Letters, digits, and common punctuation occupy a fixed six-element tree. Unsupported or malformed symbols produce a question mark.
+//! The first asserted observation after construction or synchronization loss is not a complete mark and is discarded. A gap above twenty ticks drops the pending symbol rather than treating missing observations as silence. Suspension preserves completed text but discards partial timing.
+//! cw-debug and host fixtures additionally retain completed qualified mark/space durations and the maximum observed sample interval. Ordinary firmware stores neither those counters nor their transition timestamps. Contact filtering, stale-sample rejection, and audio-tail timing remain operational independently of these diagnostic observations.
+//! Probe combines those optional durations with the receiver's cached raw RSSI and thresholds. Durations use qualified transitions, not measured RF edges. The first partial interval after reset is omitted. A stale interval clears durations but remains visible in the maximum-gap value. Probe changes no detection threshold.
+//! live projects the pending symbol without changing decoder state or text. Completed elements appear immediately. A currently observed mark first projects as a dot and changes to a dash at two units; unknown or oversized sequences project a question mark. This is a provisional character, not a prediction of additional elements. It disappears when emit commits the final character. Initial partial and stale marks cannot create a preview.
+//! Each decoder additionally owns an eighteen-cell display line containing committed characters only. Cells never shift. After the line fills, the next non-space character clears that line and starts at column zero. Leading spaces and spaces beyond a full line are omitted from this display projection, not from retained history. Suspension preserves the line; explicit clear resets it. RX and TX advance independently.
+//! RX and TX use separate display lines and timing instances. Firmware retains the last committed byte for session separation, not another scrolling history. Host fixtures additionally observe the emitted stream through a twenty-eight-character reference history.
+//! end marks an explicit TX observation interruption with a separator and flushes only fully observed, completed marks. Normal RF hang expiry does not call end: the application continues supplying space observations through idle and subsequent setup. Ordinary letters and words therefore follow three-unit and seven-unit gaps, not RF-session duration.
+//! An explicit interruption separator is not a measured Morse word gap. A separator omitted at the full display-line boundary still updates the last committed byte and cannot repeat on the next end.
+//! These objects perform no peripheral access and cannot authorize RF. All durations refer to observed foreground ticks, not measured RF time.
 
 use crate::app::time::reached;
 
@@ -72,8 +21,7 @@ const SAMPLE_LIMIT: u32 = 20;
 const CONTACT_TICKS: u32 = 5;
 const AUDIO_TAIL: u32 = 15;
 
-/// Operational observations from one receiver-owned envelope. Counts are
-/// raw nine-bit RSSI units; durations and sample intervals are observed ticks.
+/// Operational observations from one receiver-owned envelope. Counts are raw nine-bit RSSI units; durations and sample intervals are observed ticks.
 #[cfg(any(feature = "cw-debug", test))]
 #[derive(Clone, Copy)]
 pub(crate) struct Probe {
@@ -133,8 +81,7 @@ impl Envelope {
         *self = Self::new();
     }
 
-    /// The caller supplies one fresh RSSI observation and checked hysteresis
-    /// thresholds. Repeated observations at one tick cannot complete a filter.
+    /// The caller supplies one fresh RSSI observation and checked hysteresis thresholds. Repeated observations at one tick cannot complete a filter.
     pub(crate) const fn poll(
         &mut self,
         now: u32,
@@ -149,8 +96,7 @@ impl Envelope {
         #[cfg(any(feature = "cw-debug", test))]
         let maximum = if gap > self.max_gap { gap } else { self.max_gap };
 
-        // Continuity is required in every composition. Only the optional
-        // maximum-gap observation survives this reset.
+        // Continuity is required in every composition. Only the optional maximum-gap observation survives this reset.
         if gap > SAMPLE_LIMIT {
             self.reset();
         }
@@ -205,14 +151,12 @@ impl Envelope {
                 || (self.audio_tail && !reached(now, self.audio_until)))
     }
 
-    /// Timestamp and qualified state of the last accepted observation.
-    /// Receiver phase and input-mute eligibility remain with the caller.
+    /// Timestamp and qualified state of the last accepted observation. Receiver phase and input-mute eligibility remain with the caller.
     pub(crate) const fn observation(&self) -> Option<(u32, bool)> {
         if self.sampled { Some((self.last, self.mark)) } else { None }
     }
 
-    /// The receiver supplies its cached RSSI and current threshold pair.
-    /// This projection performs no sampling or detection-state transition.
+    /// The receiver supplies its cached RSSI and current threshold pair. This projection performs no sampling or detection-state transition.
     #[cfg(any(feature = "cw-debug", test))]
     pub(crate) const fn probe(&self, rssi: u32, open: u32, close: u32) -> Probe {
         Probe {
@@ -280,9 +224,7 @@ const fn catalog() -> [u8; 128] {
 
 static TREE: [u8; 128] = catalog();
 
-/// At most six elements and one tentative character. count zero means no
-/// pending symbol. down marks the final displayed element as still active.
-/// The final character belongs only to Decoder's committed text history.
+/// At most six elements and one tentative character. count zero means no pending symbol. down marks the final displayed element as still active. The final character belongs only to Decoder's committed text history.
 #[derive(Clone, Copy)]
 pub(crate) struct Live {
     pub(crate) elements: [u8; 6],
@@ -345,14 +287,12 @@ impl Decoder {
         self.text.split_at(self.used).0
     }
 
-    /// Committed cells of the current display line. Provisional elements
-    /// and characters belong to live and never consume these columns.
+    /// Committed cells of the current display line. Provisional elements and characters belong to live and never consume these columns.
     pub(crate) const fn display_line(&self) -> &[u8] {
         self.line.split_at(self.line_used).0
     }
 
-    /// Project the current symbol at the caller's observation time without
-    /// accepting an edge, advancing a deadline, or appending text.
+    /// Project the current symbol at the caller's observation time without accepting an edge, advancing a deadline, or appending text.
     #[inline(never)]
     pub(crate) const fn live(&self, now: u32, wpm: u8) -> Live {
         let dot = unit(wpm);
@@ -407,8 +347,7 @@ impl Decoder {
         *self = Self::new();
     }
 
-    /// Preserve completed text without retaining an interrupted symbol,
-    /// an asserted mark, or a pending word separator.
+    /// Preserve completed text without retaining an interrupted symbol, an asserted mark, or a pending word separator.
     #[inline(never)]
     pub(crate) const fn suspend(&mut self) {
         self.sampled = false;
@@ -430,8 +369,7 @@ impl Decoder {
             self.line_used = 0;
         }
 
-        // Do not replace a full line with an empty word separator.
-        // The next actual character starts the new line at a fixed origin.
+        // Do not replace a full line with an empty word separator. The next actual character starts the new line at a fixed origin.
         if self.line_used < DISPLAY_COLUMNS
             && (value != b' ' || self.line_used != 0)
         {
@@ -439,14 +377,12 @@ impl Decoder {
             self.line_used += 1;
         }
 
-        // Session separation needs the last committed byte even when the
-        // fixed display line omits a trailing space at its right boundary.
+        // Session separation needs the last committed byte even when the fixed display line omits a trailing space at its right boundary.
         self.last_character = value;
 
         #[cfg(test)]
         {
-            // Fixture history observes the emitted byte stream independently
-            // of display-line wrapping. Firmware retains no second text ring.
+            // Fixture history observes the emitted byte stream independently of display-line wrapping. Firmware retains no second text ring.
             if self.used == self.text.len() {
                 let mut index = 1;
                 while index < self.text.len() {
@@ -504,11 +440,8 @@ impl Decoder {
         self.elements += 1;
     }
 
-    /// Supply continuous observations, including spaces. The first high
-    /// state cannot establish where its mark began and is not collected.
-    /// A stale interval drops partial timing before accepting a new baseline.
-    // RX and TX use identical timing code with independently borrowed state.
-    // Constant fixtures evaluate the same implementation without a runtime call.
+    /// Supply continuous observations, including spaces. The first high state cannot establish where its mark began and is not collected. A stale interval drops partial timing before accepting a new baseline.
+    // RX and TX use identical timing code with independently borrowed state. Constant fixtures evaluate the same implementation without a runtime call.
     #[inline(never)]
     pub(crate) const fn poll(&mut self, now: u32, down: bool, wpm: u8) {
         let dot = unit(wpm);
@@ -550,9 +483,7 @@ impl Decoder {
         }
     }
 
-    /// End one TX observation session. A live mark is incomplete and cannot
-    /// be converted into a dot or dash by this operation. Repeated end calls
-    /// cannot append repeated separators.
+    /// End one TX observation session. A live mark is incomplete and cannot be converted into a dot or dash by this operation. Repeated end calls cannot append repeated separators.
     // Cancellation and unavailable TX observations share bounded completion.
     #[inline(never)]
     pub(crate) const fn end(&mut self) {
@@ -787,6 +718,67 @@ mod tests {
         assert_eq!(feed.decoder.text(), b"T");
         feed.decoder.suspend();
         assert_eq!(feed.decoder.text(), b"T");
+    }
+
+    #[test]
+    fn short_rf_off_intervals_do_not_manufacture_letters_or_spaces() {
+        for wpm in 5..=35 {
+            let mut feed = Feed::new(wpm, 0);
+            let dot = unit(wpm);
+
+            // First dot followed by one unit of space. An RF owner may finish its short-hang session here; decoder input remains continuous space rather than receiving an end command.
+            feed.hold(true, dot);
+            feed.hold(false, dot);
+            assert!(feed.decoder.text().is_empty());
+
+            // Another admitted session supplies the second dot of I.
+            feed.hold(true, dot);
+            feed.hold(false, dot * 3);
+            assert_eq!(feed.decoder.text(), b"I");
+
+            // A new session after a letter gap must not imply a word gap.
+            feed.hold(true, dot * 3);
+            feed.hold(false, dot * 3);
+            assert_eq!(feed.decoder.text(), b"IT");
+
+            feed.hold(false, dot * 4);
+            assert_eq!(feed.decoder.text(), b"IT ");
+            feed.hold(false, dot * 8);
+            assert_eq!(feed.decoder.text(), b"IT ");
+        }
+    }
+
+    #[test]
+    fn normal_idle_commits_letters_and_words_at_exact_morse_deadlines() {
+        for wpm in 5..=35 {
+            let mut feed = Feed::new(wpm, 0);
+            let dot = unit(wpm);
+            feed.hold(true, dot);
+
+            feed.hold(false, dot * 3 - 1);
+            assert!(feed.decoder.text().is_empty());
+            feed.hold(false, 1);
+            assert_eq!(feed.decoder.text(), b"E");
+
+            feed.hold(false, dot * 4 - 1);
+            assert_eq!(feed.decoder.text(), b"E");
+            feed.hold(false, 1);
+            assert_eq!(feed.decoder.text(), b"E ");
+        }
+    }
+
+    #[test]
+    fn continuous_tx_space_timing_crosses_counter_wrap() {
+        let mut feed = Feed::new(35, u32::MAX - 20);
+        let dot = unit(feed.wpm);
+        feed.hold(true, dot);
+        feed.hold(false, dot);
+        assert!(feed.decoder.text().is_empty());
+        feed.hold(true, dot * 3);
+        feed.hold(false, dot * 3);
+        assert_eq!(feed.decoder.text(), b"A");
+        feed.hold(false, dot * 4);
+        assert_eq!(feed.decoder.text(), b"A ");
     }
 
     #[test]

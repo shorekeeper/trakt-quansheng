@@ -1,17 +1,7 @@
 //! One 128 by 64 page-ordered framebuffer.
-//!
-//! A byte holds eight vertical pixels; bit zero is the top pixel of its
-//! page. The buffer therefore matches LCD page writes without conversion.
-//! Drawing clips to the visible rectangle. Rectangle operations update
-//! masked page bytes; text writes opaque vertical columns spanning at most
-//! three pages. Neither path allocates another framebuffer.
-//!
-//! Text processes at most one screen width of cells plus one extra cell:
-//! 33 Small, 22 Normal, or 11 Large cells. This bound applies even when a
-//! negative origin places some of those cells outside the visible area.
-//!
-//! The foreground owns the buffer. It must not draw while a frame transfer
-//! is active: there is no second buffer or per-page snapshot.
+//! A byte holds eight vertical pixels; bit zero is the top pixel of its page. The buffer therefore matches LCD page writes without conversion. Drawing clips to the visible rectangle. Rectangle operations update masked page bytes; text writes opaque vertical columns spanning at most three pages. Neither path allocates another framebuffer.
+//! Text processes at most one screen width of cells plus one extra cell: 33 Small, 22 Normal, or 11 Large cells. This bound applies even when a negative origin places some of those cells outside the visible area.
+//! The foreground owns the buffer. It must not draw while a frame transfer is active: there is no second buffer or per-page snapshot.
 
 pub(crate) mod font;
 pub(crate) mod widgets;
@@ -58,15 +48,8 @@ impl Frame {
     }
 
     /// Shared rectangle engine for fill, outline edges, and inversion.
-    ///
-    /// Private callers derive coordinates from i16 origins and u16 extents,
-    /// including translated outline edges. Their sums remain inside i32.
-    /// Clipping and the empty-intersection check precede unsigned indexing.
-    ///
-    /// First and last page masks preserve pixels outside the rectangle.
-    /// A one-page rectangle combines both masks. The inner loop uses
-    /// (old AND keep) XOR change for all three operations, with no per-pixel
-    /// branch and no read or write outside the selected page-byte interval.
+    /// Private callers derive coordinates from i16 origins and u16 extents, including translated outline edges. Their sums remain inside i32. Clipping and the empty-intersection check precede unsigned indexing.
+    /// First and last page masks preserve pixels outside the rectangle. A one-page rectangle combines both masks. The inner loop uses (old AND keep) XOR change for all three operations, with no per-pixel branch and no read or write outside the selected page-byte interval.
     #[inline(never)]
     const fn rectangle(
         &mut self,
@@ -143,8 +126,7 @@ impl Frame {
         self.clipped_fill(x as i32, y as i32, width as i32, height as i32, on);
     }
 
-    /// Four clipped edges with no retained drawing state. The runtime
-    /// boundary favors sharing edge setup across screen renderers.
+    /// Four clipped edges with no retained drawing state. The runtime boundary favors sharing edge setup across screen renderers.
     #[inline(never)]
     pub(crate) const fn outline(
         &mut self,
@@ -167,21 +149,14 @@ impl Frame {
         self.clipped_fill(x + width - 1, y, 1, height, on);
     }
 
-    /// Draws opaque cells. Both the inter-character column and the eighth
-    /// row are cleared, so replacing a glyph does not retain old pixels.
+    /// Draws opaque cells. Both the inter-character column and the eighth row are cleared, so replacing a glyph does not retain old pixels.
     pub(crate) const fn text(&mut self, x: i16, y: i16, text: &[u8]) {
         self.text_size(x, y, text, font::Size::Normal);
     }
 
     /// Replace one opaque text column. Bit zero is its top source pixel.
-    ///
-    /// Text cells have heights 6, 8, or 16. Rejecting other heights bounds
-    /// the temporary mask to 23 bits after page alignment. Negative y clips
-    /// source bits before alignment; a fully clipped column performs no I/O.
-    /// Unselected bits in the first and last page bytes are preserved.
-    ///
-    /// Only scalar values are temporary. The column occupies at most three
-    /// destination bytes and does not require a glyph or framebuffer cache.
+    /// Text cells have heights 6, 8, or 16. Rejecting other heights bounds the temporary mask to 23 bits after page alignment. Negative y clips source bits before alignment; a fully clipped column performs no I/O. Unselected bits in the first and last page bytes are preserved.
+    /// Only scalar values are temporary. The column occupies at most three destination bytes and does not require a glyph or framebuffer cache.
     #[inline(never)]
     const fn text_column(&mut self, x: i32, y: i16, height: usize, bits: u16) {
         if x < 0 || x >= 128 || height == 0 || height > 16 {
@@ -215,17 +190,9 @@ impl Frame {
         }
     }
 
-    /// Opaque, clipped cells with the same bounded input traversal for all
-    /// origins. Glyph columns are borrowed from the immutable font catalog;
-    /// frame composition performs no row-to-column conversion.
-    ///
-    /// Large digits use native 8x14 columns at cell columns 1..8. Its decimal
-    /// point occupies columns 4..5 on the same baseline. All remaining cell
-    /// columns and rows are cleared, preserving the existing 12x16 geometry.
-    ///
-    /// Large letters and other symbols expand Normal columns vertically and
-    /// horizontally. Unused bottom bits and spacing are zero. All clipping
-    /// and page-mask handling remain in text_column; no glyph cache exists.
+    /// Opaque, clipped cells with the same bounded input traversal for all origins. Glyph columns are borrowed from the immutable font catalog; frame composition performs no row-to-column conversion.
+    /// Large digits use native 8x14 columns at cell columns 1..8. Its decimal point occupies columns 4..5 on the same baseline. All remaining cell columns and rows are cleared, preserving the existing 12x16 geometry.
+    /// Large letters and other symbols expand Normal columns vertically and horizontally. Unused bottom bits and spacing are zero. All clipping and page-mask handling remain in text_column; no glyph cache exists.
     #[inline(never)]
     pub(crate) const fn text_size(
         &mut self,
@@ -291,9 +258,7 @@ impl Frame {
         }
     }
 
-    /// Opaque 14-pixel cells from font::big: a digit is eight glyph columns
-    /// and two blank ones, the point two and two. Clipping and page masks
-    /// belong to text_column. Returns the column after the last cell.
+    /// Opaque 14-pixel cells from font::big: a digit is eight glyph columns and two blank ones, the point two and two. Clipping and page masks belong to text_column. Returns the column after the last cell.
     #[inline(never)]
     pub(crate) fn big_text(&mut self, x: i16, y: i16, text: &[u8]) -> i16 {
         let mut left = x as i32;
@@ -308,19 +273,14 @@ impl Frame {
         left as i16
     }
 
-    /// Complements only the clipped rectangle through the shared page engine.
-    /// Draw text first to obtain an opaque selected row without redrawing it.
+    /// Complements only the clipped rectangle through the shared page engine. Draw text first to obtain an opaque selected row without redrawing it.
     pub(crate) const fn invert(&mut self, x: i16, y: i16, width: u16, height: u16) {
         self.rectangle(
             x as i32, y as i32, width as i32, height as i32, RectOp::Toggle,
         );
     }
 
-    /// Prints a decimal u32 in an opaque ten-cell Normal field.
-    /// Clearing exactly 60 by 8 pixels replaces the trailing space cells,
-    /// including their blank columns and bottom margins. Digits then use
-    /// the common unpadded converter. Both operations retain Frame clipping,
-    /// including negative origins and partially visible final cells.
+    /// Prints a decimal u32 in an opaque ten-cell Normal field. Clearing exactly 60 by 8 pixels replaces the trailing space cells, including their blank columns and bottom margins. Digits then use the common unpadded converter. Both operations retain Frame clipping, including negative origins and partially visible final cells.
     #[inline(never)]
     pub(crate) const fn decimal(&mut self, x: i16, y: i16, value: u32) {
         self.fill(x, y, 60, 8, false);
@@ -329,8 +289,7 @@ impl Frame {
 
 
 
-    /// Eight uppercase hexadecimal Normal cells through the shared
-    /// converter. Leading zeroes and opaque cell geometry are retained.
+    /// Eight uppercase hexadecimal Normal cells through the shared converter. Leading zeroes and opaque cell geometry are retained.
     #[inline(never)]
     pub(crate) const fn hex(&mut self, x: i16, y: i16, value: u32) {
         widgets::hex(self, x, y, value, font::Size::Normal);
@@ -355,9 +314,7 @@ impl Frame {
 static mut TRAKT_FRAME: Frame = Frame::new();
 
 /// Borrows the single static framebuffer.
-///
-/// call once after startup clears BSS. No interrupt or other
-/// execution context may access TRAKT_FRAME while this reference exists.
+/// call once after startup clears BSS. No interrupt or other execution context may access TRAKT_FRAME while this reference exists.
 pub(crate) unsafe fn frame() -> &'static mut Frame {
     unsafe { &mut *addr_of_mut!(TRAKT_FRAME) }
 }
@@ -370,8 +327,7 @@ pub(crate) struct Snapshot {
     pub(crate) frames: u32,
 }
 
-/// Replaces the complete screen. The bottom bar follows a one-second
-/// phase; it is a drawing diagnostic, not a battery or RF measurement.
+/// Replaces the complete screen. The bottom bar follows a one-second phase; it is a drawing diagnostic, not a battery or RF measurement.
 pub(crate) const fn diagnostic(frame: &mut Frame, state: Snapshot) {
     frame.clear();
     frame.text(2, 0, b"TRAKT K5 V3");

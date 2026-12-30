@@ -1,34 +1,10 @@
 //! Receive threshold selection: factory FM rows and a separate AM RSSI scale.
-//!
-//! FM uses all six factory columns together. AM does not project only their
-//! RSSI pair into a standalone detector. It selects a fixed software scale:
-//! levels 1..9 open at 160 + 16 * (level - 1) raw counts and remain open at
-//! eight counts below that value. Level zero retains the bypass profile.
-//!
-//! The AM scale is an explicit operating policy, not a calibrated noise floor,
-//! dBm conversion, sensitivity specification, or proof of channel vacancy.
-//! It applies to both AM widths and all admitted RX intervals. Signals below
-//! the selected threshold remain muted. No running noise estimator can learn
-//! an active carrier as the background and then silently admit transmission.
-//!
-//! Noise and glitch conditions are disabled for AM by their indicator maxima.
-//! Carrier timing, stale-history handling, and monitor/PTT behavior belong to
-//! app::squelch::Gate and are not changed by threshold selection.
-//! adjusted describes normalization of factory FM data only; it is false
-//! for the fixed AM scale. Memory acquisition remains a separate prerequisite.
-//!
-//! UHF starts at block offset 000; VHF at 060. Each column spans 16 bytes,
-//! and the selected SQL level indexes one byte within every column.
-//! Column order is RSSI open/close, noise open/close, glitch close/open.
-//!
-//! Noise is limited to the indicator's seven-bit range. Close thresholds
-//! are ordered around open thresholds so an overlapping factory pair cannot
-//! require a better signal to remain open than it required to open.
-//! The adjusted flag records that normalization; raw calibration is unchanged.
-//!
-//! An all-zero or all-FF selected row is rejected for levels one through nine.
-//! Level zero supplies a bypass profile. None of these checks authenticates
-//! the calibration or replaces the prior two-read comparison.
+//! FM uses all six factory columns together. AM does not project only their RSSI pair into a standalone detector. It selects a fixed software scale: levels 1..9 open at 160 + 16 * (level - 1) raw counts and remain open at eight counts below that value. Level zero retains the bypass profile.
+//! The AM scale is an explicit operating policy, not a calibrated noise floor, dBm conversion, sensitivity specification, or proof of channel vacancy. It applies to both AM widths and all admitted RX intervals. Signals below the selected threshold remain muted. No running noise estimator can learn an active carrier as the background and then silently admit transmission.
+//! Noise and glitch conditions are disabled for AM by their indicator maxima. Carrier timing, stale-history handling, and monitor/PTT behavior belong to app::squelch::Gate and are not changed by threshold selection. adjusted describes normalization of factory FM data only; it is false for the fixed AM scale. Memory acquisition remains a separate prerequisite.
+//! UHF starts at block offset 000; VHF at 060. Each column spans 16 bytes, and the selected SQL level indexes one byte within every column. Column order is RSSI open/close, noise open/close, glitch close/open.
+//! Noise is limited to the indicator's seven-bit range. Close thresholds are ordered around open thresholds so an overlapping factory pair cannot require a better signal to remain open than it required to open. The adjusted flag records that normalization; raw calibration is unchanged.
+//! An all-zero or all-FF selected row is rejected for levels one through nine. Level zero supplies a bypass profile. None of these checks authenticates the calibration or replaces the prior two-read comparison.
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Thresholds {
@@ -42,11 +18,7 @@ pub(crate) struct Thresholds {
 }
 
 impl Thresholds {
-    /// Independent AM threshold policy in raw nine-bit RSSI counts.
-    /// No factory byte is used as a standalone AM opening threshold.
-    /// Validate the level before subtraction so malformed input cannot
-    /// underflow or index a table. Level zero does not imply a busy carrier;
-    /// the caller's normal bypass handling determines speaker admission.
+    /// Independent AM threshold policy in raw nine-bit RSSI counts. No factory byte is used as a standalone AM opening threshold. Validate the level before subtraction so malformed input cannot underflow or index a table. Level zero does not imply a busy carrier; the caller's normal bypass handling determines speaker admission.
     pub(crate) const fn am(level: u8) -> Result<Self, u32> {
         if level > 9 {
             return Err(0x5102);
@@ -88,10 +60,7 @@ const fn maximum(a: u32, b: u32) -> u32 {
     if a > b { a } else { b }
 }
 
-/// Select one modulation's threshold source after RX frequency admission.
-/// FM retains the established calibration-table boundary at 174 MHz.
-/// AM reads no threshold row from block, including for extended RX.
-/// Memory supplies this call only after acquisition has completed.
+/// Select one modulation's threshold source after RX frequency admission. FM retains the established calibration-table boundary at 174 MHz. AM reads no threshold row from block, including for extended RX. Memory supplies this call only after acquisition has completed.
 pub(crate) const fn select(
     block: &[u8; 512],
     frequency: u32,
@@ -233,8 +202,7 @@ const _: () = {
             now += 20;
         }
 
-        // Even maximum FM noise/glitch indicators cannot prevent AM
-        // opening after its RSSI condition persists for sixty ticks.
+        // Even maximum FM noise/glitch indicators cannot prevent AM opening after its RSSI condition persists for sixty ticks.
         let strong = Metrics {
             rssi: am.open_rssi, noise: 127, glitch: 255,
         };
@@ -282,8 +250,7 @@ const _: () = {
 };
 
 const _: () = {
-    // AM policy has no dependency on a particular factory threshold row.
-    // These selector fixtures do not bypass Memory's acquisition prerequisite.
+    // AM policy has no dependency on a particular factory threshold row. These selector fixtures do not bypass Memory's acquisition prerequisite.
     let frequencies = [
         50_000_000, 174_000_000, 280_000_000,
         433_700_000, 840_000_000, 1_300_000_000,

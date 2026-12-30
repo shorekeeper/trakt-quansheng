@@ -1,44 +1,11 @@
 //! Checked CW receive, sidetone, and two concrete shortcut choices.
-//!
-//! Threshold uses raw nine-bit RSSI counts, from 1 through 511. Closing
-//! threshold is four counts below opening, saturating at zero. This pair
-//! belongs only to the decoder envelope and optional CW speaker gate.
-//! It never replaces the separate carrier detector used for TX admission.
-//!
-//! RF gain zero selects the established automatic profile. Selections 1..5
-//! fix one of the five existing receiver gain-table entries, lowest through
-//! highest. They are register-table choices, not calibrated dB or percent.
-//! Manual gain changes alter RSSI observations and require resetting the
-//! envelope. RF attempts must reacquire with automatic gain before admission.
-//!
-//! Volume is Tone1's seven-bit gain code. Zero disables its generator;
-//! 1..127 are hardware gain codes, not calibrated loudness. The default 28
-//! retains the established sidetone code. RX output gain remains separate.
-//!
-//! Only Seven tap and Seven hold are assignable here. Action zero retains
-//! the ordinary numeric tap and gives hold no action. Other choices open
-//! the receive envelope, native gain/volume/threshold editor, CW settings,
-//! or clear text. Exit, PTT, paddles, and menu confirmation are not remapped.
-//!
-//! Break-in zero retains semi-break-in: the transmitter stays prepared through
-//! element gaps and the selected session hang. Choices 1..7 request RX after
-//! every falling mark, with 50, 25, 10, 5, 2, 1, or zero additional RX-settle
-//! ticks before speaker admission. All are experimental receive-window modes.
-//! Zero settle adds no software wait; transport, relock and audio recovery
-//! still take time. Training ignores this selection.
-//!
-//! Full break-in does not end the logical session at every space. Its original
-//! timeout and keyer memory remain active. The ordinary hang still ends that
-//! session after keyer inactivity, but no longer holds RF in TX during its
-//! spaces. A pending electronic mark waits for checked TX readiness.
-//!
-//! The twenty-eight-bit word contains threshold in 0..8, gain in 9..11,
-//! volume in 12..18, tap in 19..21, hold in 22..24, and break-in in 25..27.
-//! XOR coding makes zero select threshold 160, AUTO, volume 28, ordinary
-//! Seven tap, envelope on hold, and semi-break-in. Higher bits fail.
-//! Snapshot global word seven stores this word above its low power nibble.
-//! The record format owner restricts historical uses of the extension.
-//!
+//! Threshold uses raw nine-bit RSSI counts, from 1 through 511. Closing threshold is four counts below opening, saturating at zero. This pair belongs only to the decoder envelope and optional CW speaker gate. It never replaces the separate carrier detector used for TX admission.
+//! RF gain zero selects the established automatic profile. Selections 1..5 fix one of the five existing receiver gain-table entries, lowest through highest. They are register-table choices, not calibrated dB or percent. Manual gain changes alter RSSI observations and require resetting the envelope. RF attempts must reacquire with automatic gain before admission.
+//! Volume is Tone1's seven-bit gain code. Zero disables its generator; 1..127 are hardware gain codes, not calibrated loudness. The default 28 retains the established sidetone code. RX output gain remains separate.
+//! Only Seven tap and Seven hold are assignable here. Action zero retains the ordinary numeric tap and gives hold no action. Other choices open the receive envelope, native gain/volume/threshold editor, CW settings, or clear text. Exit, PTT, paddles, and menu confirmation are not remapped.
+//! Break-in zero retains semi-break-in: the transmitter stays prepared through element gaps and the selected session hang. Choices 1..7 request RX after every falling mark, with 50, 25, 10, 5, 2, 1, or zero additional RX-settle ticks before speaker admission. All are experimental receive-window modes. Zero settle adds no software wait; transport, relock and audio recovery still take time. Training ignores this selection.
+//! Full break-in does not end the logical session at every space. Its original timeout and keyer memory remain active. The ordinary hang still ends that session after keyer inactivity, but no longer holds RF in TX during its spaces. A pending electronic mark waits for checked TX readiness.
+//! The twenty-eight-bit word contains threshold in 0..8, gain in 9..11, volume in 12..18, tap in 19..21, hold in 22..24, and break-in in 25..27. XOR coding makes zero select threshold 160, AUTO, volume 28, ordinary Seven tap, envelope on hold, and semi-break-in. Higher bits fail. Snapshot global word seven stores this word above its low power nibble. The record format owner restricts historical uses of the extension.
 //! These values own no hardware, live permit, input history, or allocation.
 
 #[derive(Clone, Copy)]
@@ -151,8 +118,7 @@ impl Controls {
     }
 }
 
-/// None retains semi-break-in. Some(0) requests a receive window without
-/// an added software settle interval; it does not promise immediate audio.
+/// None retains semi-break-in. Some(0) requests a receive window without an added software settle interval; it does not promise immediate audio.
 pub(crate) const fn breakin_ticks(value: u8) -> Option<u32> {
     match value {
         0 => None,

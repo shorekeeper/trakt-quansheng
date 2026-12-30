@@ -1,9 +1,5 @@
 //! Absent erased-pair search for compositions without debug-tools.
-//!
-//! Save still refuses unrecognized record sectors with error 612. No flash
-//! read starts, and the Storage screen reports that the search is not part
-//! of this image. Journal admission, record selection, and write limits are
-//! unchanged; only the read-only layout investigation is omitted.
+//! Save still refuses unrecognized record sectors with error 612. No flash read starts, and the Storage screen reports that the search is not part of this image. Journal admission, record selection, and write limits are unchanged; only the read-only layout investigation is omitted.
 
 use crate::drivers::py25q16::Flash;
 

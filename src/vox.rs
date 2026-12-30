@@ -1,67 +1,15 @@
 //! Checked VOX choices, hardware-event requests, and amplitude timing fixtures.
-//!
-//! CW firmware compositions retain the choice encoding for Save/Load
-//! compatibility but omit operational VOX navigation and requests. Their
-//! BK4829 comparator owner is absent, including during FM reception and
-//! manual voice transmission. Non-CW compositions use the event gate and
-//! concrete comparator owner described below. Pure timing fixtures remain
-//! independent of firmware composition and do not authorize RF.
-//!
-//! Operational detection uses the BK4829 comparator events, not an assumed
-//! microphone amplitude register during ordinary reception. The hardware
-//! threshold field admits 1..2047. Native and graphical editors select the
-//! same raw comparator threshold. Lower values increase sensitivity.
-//! Default 128 is an operating choice, not measured microphone sensitivity.
-//! No threshold denotes PCM, sound pressure, gain, or measured deviation.
-//!
-//! Persistence retains its sixteen-bit threshold representation. Values above
-//! 2047 remain readable but cannot configure hardware or create a request.
-//! Editing presents an admitted candidate; confirmation is required to replace
-//! the retained value. No oversized threshold is masked into another value.
-//!
-//! Hang is 1..10 seconds, default three. One second is 1000 nominal SysTick
-//! increments. Enable defaults off. The checked twenty-one-bit choice word
-//! contains threshold in 0..15, hang minus one in 16..19, and enable in 20.
-//! XOR coding makes zero select all defaults. Higher bits, zero threshold,
-//! and hang codes 10..15 are rejected.
-//!
-//! Snapshot word 110 retains HAM disable in bit zero and stores this word
-//! in bits 1..21. The record owner restricts historical use of those bits.
-//! Neither a choice word nor a restored enabled choice creates a TX request.
-//!
-//! Session accepts only caller-qualified microphone amplitude observations.
-//! The caller must establish microphone routing, register interpretation,
-//! resource ownership, and fresh timestamps before supplying them. RX RSSI,
-//! a VOX event of unknown meaning, and a cached TX meter are not substitutes.
-//! The amplitude Session below has no firmware sampling call. Operational
-//! EventGate instead consumes observations from the concrete BK4829 owners.
-//!
-//! Entry requires at least 100 observed ticks of continuous amplitude below
-//! the closing threshold. Opening then requires ten ticks at or above the
-//! selected threshold. Closing uses one eighth of the opening threshold as
-//! hysteresis, with at least one count and a minimum closing threshold of one.
-//! A session retains its request until the selected hang expires after its
-//! last accepted observation at or above the closing threshold.
-//!
-//! An observation must be at most twenty ticks old. Accepted timestamps must
-//! advance with gaps no greater than twenty ticks. Repeated timestamps cannot
-//! qualify silence, complete attack, change amplitude, or renew hang. Missing,
-//! future, stale, or discontinuous observations discard the session and its
-//! release qualification. Normal hang expiry also requires fresh silence.
-//!
-//! The caller supplies eligibility and inhibition on every pass. Physical
-//! PTT, EXIT cancellation, RF errors, timeout, boot audio, local feedback,
-//! storage ownership, and unsupported operating modes must inhibit requests.
-//! RF timeout must remain latched until this session has been cancelled;
-//! an expiring UI error is not an adequate failure input.
-//!
-//! The output is a request only. A hardware owner must independently enforce
-//! TX policy, carrier admission, calibration, battery, immutable attempt
-//! settings, and the original TOT. Session cannot enable PA, fabricate a
-//! physical PTT edge, schedule a packet, refresh TOT, or bypass RF cleanup.
-//!
-//! All state belongs to one foreground caller. There is no static allocation,
-//! peripheral access, audio buffer, interrupt handler, or background task.
+//! CW firmware compositions retain the choice encoding for Save/Load compatibility but omit operational VOX navigation and requests. Their BK4829 comparator owner is absent, including during FM reception and manual voice transmission. Non-CW compositions use the event gate and concrete comparator owner described below. Pure timing fixtures remain independent of firmware composition and do not authorize RF.
+//! Operational detection uses the BK4829 comparator events, not an assumed microphone amplitude register during ordinary reception. The hardware threshold field admits 1..2047. Native and graphical editors select the same raw comparator threshold. Lower values increase sensitivity. Default 128 is an operating choice, not measured microphone sensitivity. No threshold denotes PCM, sound pressure, gain, or measured deviation.
+//! Persistence retains its sixteen-bit threshold representation. Values above 2047 remain readable but cannot configure hardware or create a request. Editing presents an admitted candidate; confirmation is required to replace the retained value. No oversized threshold is masked into another value.
+//! Hang is 1..10 seconds, default three. One second is 1000 nominal SysTick increments. Enable defaults off. The checked twenty-one-bit choice word contains threshold in 0..15, hang minus one in 16..19, and enable in 20. XOR coding makes zero select all defaults. Higher bits, zero threshold, and hang codes 10..15 are rejected.
+//! Snapshot word 110 retains HAM disable in bit zero and stores this word in bits 1..21. The record owner restricts historical use of those bits. Neither a choice word nor a restored enabled choice creates a TX request.
+//! Session accepts only caller-qualified microphone amplitude observations. The caller must establish microphone routing, register interpretation, resource ownership, and fresh timestamps before supplying them. RX RSSI, a VOX event of unknown meaning, and a cached TX meter are not substitutes. The amplitude Session below has no firmware sampling call. Operational EventGate instead consumes observations from the concrete BK4829 owners.
+//! Entry requires at least 100 observed ticks of continuous amplitude below the closing threshold. Opening then requires ten ticks at or above the selected threshold. Closing uses one eighth of the opening threshold as hysteresis, with at least one count and a minimum closing threshold of one. A session retains its request until the selected hang expires after its last accepted observation at or above the closing threshold.
+//! An observation must be at most twenty ticks old. Accepted timestamps must advance with gaps no greater than twenty ticks. Repeated timestamps cannot qualify silence, complete attack, change amplitude, or renew hang. Missing, future, stale, or discontinuous observations discard the session and its release qualification. Normal hang expiry also requires fresh silence.
+//! The caller supplies eligibility and inhibition on every pass. Physical PTT, EXIT cancellation, RF errors, timeout, boot audio, local feedback, storage ownership, and unsupported operating modes must inhibit requests. RF timeout must remain latched until this session has been cancelled; an expiring UI error is not an adequate failure input.
+//! The output is a request only. A hardware owner must independently enforce TX policy, carrier admission, calibration, battery, immutable attempt settings, and the original TOT. Session cannot enable PA, fabricate a physical PTT edge, schedule a packet, refresh TOT, or bypass RF cleanup.
+//! All state belongs to one foreground caller. There is no static allocation, peripheral access, audio buffer, interrupt handler, or background task.
 
 use crate::app::time::reached;
 
@@ -118,8 +66,7 @@ impl Settings {
         if value.valid() { Some(value) } else { None }
     }
 
-    /// Menu fields are enable, raw threshold, and hang seconds.
-    /// Threshold index zero means one count; hang index zero means one second.
+    /// Menu fields are enable, raw threshold, and hang seconds. Threshold index zero means one count; hang index zero means one second.
     pub(crate) const fn count(field: usize) -> u32 {
         match field {
             0 => 2,
@@ -192,12 +139,7 @@ impl Settings {
     }
 }
 
-/// One advancing foreground observation of the enabled hardware detector.
-/// voice is unavailable until an actual opening or closing event arrives.
-/// events retains the last nonzero VOX subset of a consumed event set.
-/// Ordinary polls advance tick without erasing that event history. Zero
-/// means no VOX event has been observed in this detector ownership period.
-/// Neither events nor voice is a microphone-amplitude measurement.
+/// One advancing foreground observation of the enabled hardware detector. voice is unavailable until an actual opening or closing event arrives. events retains the last nonzero VOX subset of a consumed event set. Ordinary polls advance tick without erasing that event history. Zero means no VOX event has been observed in this detector ownership period. Neither events nor voice is a microphone-amplitude measurement.
 #[derive(Clone, Copy)]
 pub(crate) struct Sample {
     pub(crate) tick: u32,
@@ -206,26 +148,10 @@ pub(crate) struct Sample {
 }
 
 /// Operational request from the BK4829 comparator.
-///
-/// Initial entry accepts the first actual voice event without requiring a
-/// preceding quiet event. Unknown detector state cannot invent voice.
-/// Ten ticks of advancing asserted observations reject a one-poll assertion;
-/// there is no separate initial silence timer.
-///
-/// Cancellation of an active request locks subsequent automatic admission.
-/// A fresh known quiet observation releases that lock immediately, without
-/// another silence dwell. Continuous voice therefore cannot restart after
-/// timeout, failed admission, physical PTT cancellation, or input loss.
-/// Cancellation while idle discards attack timing but adds no initial lock.
-///
-/// Setup handoff discards cached detector input while retaining only the
-/// original finite hold deadline. No missing or unknown setup observation
-/// renews hold. TX must provide its own actual comparator event to renew it.
-///
-/// completed is a one-pass normal outcome only when a continuous advancing
-/// quiet observation reaches hold expiry. Missing input, unknown state,
-/// inhibition, and setup expiry cannot authorize Roger. RF admission and
-/// the immutable complete-attempt TOT belong to Transmitter, not this gate.
+/// Initial entry accepts the first actual voice event without requiring a preceding quiet event. Unknown detector state cannot invent voice. Ten ticks of advancing asserted observations reject a one-poll assertion; there is no separate initial silence timer.
+/// Cancellation of an active request locks subsequent automatic admission. A fresh known quiet observation releases that lock immediately, without another silence dwell. Continuous voice therefore cannot restart after timeout, failed admission, physical PTT cancellation, or input loss. Cancellation while idle discards attack timing but adds no initial lock.
+/// Setup handoff discards cached detector input while retaining only the original finite hold deadline. No missing or unknown setup observation renews hold. TX must provide its own actual comparator event to renew it.
+/// completed is a one-pass normal outcome only when a continuous advancing quiet observation reaches hold expiry. Missing input, unknown state, inhibition, and setup expiry cannot authorize Roger. RF admission and the immutable complete-attempt TOT belong to Transmitter, not this gate.
 pub(crate) struct EventGate {
     word: u32,
     sampled: bool,
@@ -247,8 +173,7 @@ impl EventGate {
         }
     }
 
-    /// Active cancellation requires voice release before another request.
-    /// Idle cancellation does not impose a startup silence requirement.
+    /// Active cancellation requires voice release before another request. Idle cancellation does not impose a startup silence requirement.
     pub(crate) const fn cancel(&mut self) {
         let word = self.word;
         let qualified = self.qualified && !self.session;
@@ -265,8 +190,7 @@ impl EventGate {
         self.completed
     }
 
-    /// Read-only software admission state, not measured microphone level
-    /// or a guarantee that independent RF admission will succeed.
+    /// Read-only software admission state, not measured microphone level or a guarantee that independent RF admission will succeed.
     pub(crate) const fn status(&self, now: u32) -> &'static [u8] {
         if self.completed {
             b"VOX HOLD COMPLETE"
@@ -281,8 +205,7 @@ impl EventGate {
         }
     }
 
-    /// Known finite resource handoff only. Pausing cannot renew hold or
-    /// carry a previous voice latch into the new detector owner.
+    /// Known finite resource handoff only. Pausing cannot renew hold or carry a previous voice latch into the new detector owner.
     pub(crate) const fn pause(&mut self, now: u32) -> bool {
         self.completed = false;
         self.sampled = false;
@@ -407,8 +330,7 @@ impl Session {
         }
     }
 
-    /// Discard every live observation while retaining only choice identity.
-    /// This cannot retain silence qualification after cancellation or timeout.
+    /// Discard every live observation while retaining only choice identity. This cannot retain silence qualification after cancellation or timeout.
     pub(crate) const fn cancel(&mut self) {
         let word = self.word;
         *self = Self::new();
@@ -419,18 +341,14 @@ impl Session {
         self.qualified
     }
 
-    /// Read-only projection. A request cannot survive observation loss merely
-    /// because the foreground has not called observe again.
+    /// Read-only projection. A request cannot survive observation loss merely because the foreground has not called observe again.
     pub(crate) const fn requested(&self, now: u32) -> bool {
         self.session && self.sampled
             && now.wrapping_sub(self.last) <= SAMPLE_LIMIT
             && !reached(now, self.until)
     }
 
-    /// sample contains the timestamp and amplitude of one qualified MIC
-    /// observation. None is unavailable input, not measured silence.
-    /// eligible excludes unsupported scope; inhibited includes cancellation,
-    /// physical PTT, ownership conflicts, and latched RF failures.
+    /// sample contains the timestamp and amplitude of one qualified MIC observation. None is unavailable input, not measured silence. eligible excludes unsupported scope; inhibited includes cancellation, physical PTT, ownership conflicts, and latched RF failures.
     pub(crate) const fn observe(
         &mut self,
         now: u32,

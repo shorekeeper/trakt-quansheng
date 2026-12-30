@@ -225,8 +225,54 @@ function Receive-TraktChannelReply {
     throw "No checked $Magic response; received $($received.Count) bytes."
 }
 
+# The Rust catalog is authoritative for persistent step codes.
+# Values in UNITS use ten-hertz units, not menu positions.
+function Get-TraktStepCatalog {
+    $source = [System.IO.File]::ReadAllText(
+        (Join-Path $global:TraktRoot 'src/steps.rs')
+    )
+
+    $match = [regex]::Match(
+        $source,
+        '(?s)const UNITS: \[u16; 25\] = \[(?<body>.*?)\];'
+    )
+
+    if (-not $match.Success) {
+        throw 'Firmware step catalog is missing.'
+    }
+
+    [long[]]$steps = @(
+        foreach ($item in $match.Groups['body'].Value -split ',') {
+            $value = $item.Trim()
+
+            if (-not $value) {
+                continue
+            }
+
+            if ($value -notmatch '^[0-9]+$') {
+                throw 'Malformed firmware step catalog.'
+            }
+
+            [long]$value * 10
+        }
+    )
+
+    if ($steps.Count -ne 25 -or
+        $steps[0] -ne 12500 -or
+        $steps[1] -ne 25000 -or
+        $steps[2] -ne 100000 -or
+        $steps[3] -ne 0 -or
+        @($steps | Sort-Object -Unique).Count -ne 25) {
+        throw 'Invalid persistent step catalog.'
+    }
+
+    return ,$steps
+}
+
 function ConvertFrom-TraktChannelBytes {
-    param([byte[]]$Bytes, [ValidateSet(1,2,3,4,5,6,7,8,9)][int]$Version = 9)
+    param([byte[]]$Bytes, [ValidateSet(1,2,3,4,5,6,7,8,9,10)][int]$Version = 10)
+
+    $steps = Get-TraktStepCatalog
 
     if ($Bytes.Length -ne 320) { throw 'Channel payload must contain 320 bytes.' }
     $channels = [System.Collections.Generic.List[object]]::new()
@@ -272,8 +318,17 @@ function ConvertFrom-TraktChannelBytes {
             [long]$width = ($first -shr 26) -band 1
             $am = ($first -band 0x20000000L) -ne 0
             $stepIndex = ($first -shr 27) -band 3
-            if ($stepIndex -eq 3) { throw 'Invalid packed tuning step.' }
-            [long]$step = @(12500,25000,100000)[$stepIndex]
+
+            if ($Version -ge 10) {
+                $stepIndex = $stepIndex -bor (($second -shr 27) -band 28)
+                $second = $second -band 0x1FFFFFFFL
+            }
+
+            if ($stepIndex -ge $steps.Count -or $steps[$stepIndex] -eq 0) {
+                throw 'Invalid packed tuning step.'
+            }
+
+            [long]$step = $steps[$stepIndex]
             $route = ConvertFrom-TraktChannelRouteWord $second
         }
 
@@ -287,7 +342,9 @@ function ConvertFrom-TraktChannelBytes {
             Test-TraktChannelFrequency $frequency
         }
         if (-not $frequencyValid -or
-            $step -notin 12500,25000,100000 -or $width -gt 1) {
+            $step -le 0 -or $step -notin $steps -or
+            ($Version -lt 10 -and $step -notin 12500,25000,100000) -or
+            $width -gt 1) {
             throw "Invalid channel profile: $($slot + 1)"
         }
 
@@ -320,7 +377,7 @@ function ConvertFrom-TraktChannelBytes {
     }
 
     return [pscustomobject]@{
-        schema = 9
+        schema = 10
         capacity = 16
         channels = $channels.ToArray()
     }
@@ -329,11 +386,13 @@ function ConvertFrom-TraktChannelBytes {
 function ConvertTo-TraktChannelBytes {
     param([object]$Document)
 
-    $schema = Get-TraktChannelInteger $Document.schema 9 'schema'
+    $steps = Get-TraktStepCatalog
+    $schema = Get-TraktChannelInteger $Document.schema 10 'schema'
     $capacity = Get-TraktChannelInteger $Document.capacity 16 'capacity'
-    if ($schema -notin 1,2,3,4,5,6,7,8,9 -or $capacity -ne 16 -or
+
+    if ($schema -lt 1 -or $capacity -ne 16 -or
         $Document.channels -isnot [array]) {
-        throw 'Expected schema 1 through 9, capacity 16, and a channels array.'
+        throw 'Expected schema 1 through 10, capacity 16, and a channels array.'
     }
 
     $items = @($Document.channels)
@@ -344,7 +403,7 @@ function ConvertTo-TraktChannelBytes {
     foreach ($item in $items) {
         $slot = Get-TraktChannelInteger $item.slot 16 'slot'
         $frequency = Get-TraktChannelInteger $item.frequencyHz 1300000000 'frequencyHz'
-        $step = Get-TraktChannelInteger $item.stepHz 100000 'stepHz'
+        $step = Get-TraktChannelInteger $item.stepHz 500000 'stepHz'
 
         if ($slot -lt 1 -or -not $used.Add([int]$slot)) {
             throw 'Slots must be unique integers from 1 through 16.'
@@ -359,7 +418,8 @@ function ConvertTo-TraktChannelBytes {
             Test-TraktChannelFrequency $frequency
         }
         if (-not $frequencyValid -or
-            $step -notin 12500,25000,100000) {
+            $step -eq 0 -or $step -notin $steps -or
+            ($schema -lt 10 -and $step -notin 12500,25000,100000)) {
             throw "Invalid receive frequency or step: $slot"
         }
         $modes = if ($schema -ge 7) { @('FM','NFM','AM','NAM') } else { @('FM','NFM') }
@@ -416,7 +476,17 @@ function ConvertTo-TraktChannelBytes {
             }
         }
 
-        $stepIndex = switch ($step) { 12500 { 0 } 25000 { 1 } 100000 { 2 } }
+        $stepIndex = [System.Array]::IndexOf($steps, [long]$step)
+
+        if ($stepIndex -lt 0 -or $stepIndex -eq 3) {
+            throw "Unknown tuning increment: $step"
+        }
+
+        [uint32]$route = [uint32](
+            [long]$route -bor (([long]$stepIndex -band 28) -shl 27)
+        )
+
+        $stepIndex = $stepIndex -band 3
         [long]$width = [int]($item.mode -cin 'NFM','NAM')
         [long]$am = [int]($item.mode -cin 'AM','NAM')
         [long]$units = $frequency / 10
@@ -435,7 +505,7 @@ function ConvertTo-TraktChannelBytes {
         ).CopyTo($bytes, $offset + 12)
     }
 
-    $null = ConvertFrom-TraktChannelBytes -Bytes $bytes -Version 9
+    $null = ConvertFrom-TraktChannelBytes -Bytes $bytes -Version 10
     return ,$bytes
 }
 
@@ -455,7 +525,7 @@ function Find-TraktChannelReply {
         $version = $Bytes[$offset + 4]
         $length = [System.BitConverter]::ToUInt32($Bytes, $offset + 8)
         if ($Magic -ceq 'TKCH') {
-            if ($version -notin 1,2,3,4,5,6,7,8,9 -or $length -ne 320 -or
+            if ($version -lt 1 -or $version -gt 10 -or $length -ne 320 -or
                 $Bytes[$offset + 5] -ne 16 -or $Bytes[$offset + 6] -ne 20 -or
                 $Bytes[$offset + 7] -ne 0) { continue }
         } elseif ($version -ne 1 -or $length -ne 0 -or
@@ -492,7 +562,7 @@ function Invoke-TraktChannels {
             $checked = ConvertFrom-TraktChannelBytes $wire
             return (New-TraktResult -Output @(
                 "Valid channels: $($checked.channels.Count) / 16",
-                'Input schema accepted; current wire schema is 9.',
+                'Input schema accepted; current wire schema is 10.',
                 'No radio connection or file modification was performed.'
             ))
         }
@@ -533,12 +603,19 @@ function Invoke-TraktChannels {
         $reply = Receive-TraktChannelReply -Port $port -Magic TKCH -Retry "TKCE`n"
 
         if ($operation -ceq 'import') {
-            if ($reply.Version -ne 9) {
-                throw 'Radio does not export schema 9. Import was not sent; update firmware first.'
+            if ($reply.Version -eq 10) {
+                $header = "TKLI`n"
+            } elseif ($reply.Version -eq 9) {
+                # An old endpoint can receive only a byte-exact legacy
+                # payload. Validate before transmitting the import header.
+                $null = ConvertFrom-TraktChannelBytes -Bytes $wire -Version 9
+                $header = "TKKI`n"
+            } else {
+                throw 'Radio does not export schema 9 or 10. Import was not sent.'
             }
 
             $port.DiscardInBuffer()
-            [byte[]]$request = [System.Text.Encoding]::ASCII.GetBytes("TKKI`n") +
+            [byte[]]$request = [System.Text.Encoding]::ASCII.GetBytes($header) +
                 $wire + [System.BitConverter]::GetBytes([uint32](Get-TraktCrc32 $wire))
 
             for ($offset = 0; $offset -lt $request.Length; $offset += 32) {
@@ -553,7 +630,7 @@ function Invoke-TraktChannels {
                 throw 'Radio rejected channel validation. RAM was not changed.'
             }
             return (New-TraktResult -Output @(
-                'Schema-nine channel bank validated and staged on the radio.',
+                'Channel bank validated and staged on the radio.',
                 'Confirm with MENU on the radio, or cancel with EXIT.',
                 'This acknowledgement does not mean applied or saved.'
             ))
@@ -575,7 +652,7 @@ function Invoke-TraktChannels {
         }
 
         return (New-TraktResult -Output @(
-            "Exported channels: $($document.channels.Count) / 16; JSON schema 9",
+            "Exported channels: $($document.channels.Count) / 16; JSON schema 10",
             "File: $file"
         ))
     } catch {
@@ -602,7 +679,7 @@ function Invoke-TraktChannelTests {
                 })
             }
             $loaded = ConvertFrom-TraktChannelBytes (ConvertTo-TraktChannelBytes $doc)
-            $loaded.schema -eq 9 -and $loaded.channels[0].transmit.mode -ceq 'simplex'
+            $loaded.schema -eq 10 -and $loaded.channels[0].transmit.mode -ceq 'simplex'
         }
         'Every route survives a full bank roundtrip' = {
             $modes = @('simplex','plus','minus','split','rx-only')
@@ -681,7 +758,7 @@ function Invoke-TraktChannelTests {
                 $doc.channels[0].transmit.mode -ceq 'simplex'
         }
         'Both reply schemas require complete payload and CRC' = {
-            foreach ($version in @(1,2,3,4,5,6,7,8,9)) {
+            foreach ($version in 1..10) {
                 $bytes = [byte[]]::new(340)
                 [System.Text.Encoding]::ASCII.GetBytes('TKCH').CopyTo($bytes, 0)
                 $bytes[4] = $version
@@ -880,7 +957,7 @@ function Invoke-TraktChannelTests {
                 }
                 $wire = ConvertTo-TraktChannelBytes $doc
                 $loaded = ConvertFrom-TraktChannelBytes $wire
-                if ($loaded.schema -ne 9 -or
+                if ($loaded.schema -ne 10 -or
                     $loaded.channels[0].mode -cne $mode -or
                     $loaded.channels[0].frequencyHz -ne 118025000 -or
                     $loaded.channels[0].rxSignal.tenthsHz -ne 885) {
@@ -947,7 +1024,7 @@ function Invoke-TraktChannelTests {
                     }
                     $bytes = ConvertTo-TraktChannelBytes $doc
                     $loaded = ConvertFrom-TraktChannelBytes $bytes
-                    if ($loaded.schema -ne 9 -or
+                    if ($loaded.schema -ne 10 -or
                         $loaded.channels[0].frequencyHz -ne $frequency -or
                         $loaded.channels[0].mode -cne $mode) {
                         throw 'Extended receive fields changed.'
@@ -1039,6 +1116,106 @@ function Invoke-TraktChannelTests {
             (Test-TraktReceiveFrequency 1300000000) -and
                 -not (Test-TraktReceiveFrequency 1300000010)
         }
+        'Extended tuning preserves every channel route and signal' = {
+            $steps = Get-TraktStepCatalog
+
+            foreach ($step in $steps) {
+                if ($step -eq 0) { continue }
+
+                $doc = [pscustomobject]@{
+                    schema = 10
+                    capacity = 16
+                    channels = @([pscustomobject]@{
+                        slot = 16
+                        frequencyHz = 446006250
+                        stepHz = $step
+                        mode = 'NFM'
+                        name = 'STEP'
+                        transmit = [pscustomobject]@{
+                            mode = 'rx-only'
+                            valueHz = 0
+                        }
+                        txSignal = [pscustomobject]@{
+                            type = 'dcs'
+                            code = '023'
+                            polarity = 'I'
+                        }
+                        rxSignal = [pscustomobject]@{
+                            type = 'ctcss'
+                            tenthsHz = 885
+                        }
+                    })
+                }
+
+                $first = ConvertTo-TraktChannelBytes $doc
+                $loaded = ConvertFrom-TraktChannelBytes $first
+                $channel = $loaded.channels[0]
+
+                if ($loaded.schema -ne 10 -or
+                    $channel.stepHz -ne $step -or
+                    $channel.frequencyHz -ne 446006250 -or
+                    $channel.transmit.mode -cne 'rx-only' -or
+                    $channel.txSignal.code -cne '023' -or
+                    $channel.txSignal.polarity -cne 'I' -or
+                    $channel.rxSignal.tenthsHz -ne 885) {
+                    throw "Extended channel fields changed: $step"
+                }
+
+                $second = ConvertTo-TraktChannelBytes $loaded
+
+                if ([System.Convert]::ToHexString($first) -cne
+                    [System.Convert]::ToHexString($second)) {
+                    throw "Extended wire bytes changed: $step"
+                }
+
+                $accepted = $true
+
+                try {
+                    $null = ConvertFrom-TraktChannelBytes $first -Version 9
+                } catch {
+                    $accepted = $false
+                }
+
+                if ($accepted -ne ($step -in 12500,25000,100000)) {
+                    throw "Historical step restriction failed: $step"
+                }
+            }
+
+            $true
+        }
+
+        'Reserved extended tuning codes remain invalid' = {
+            foreach ($code in @(3,25,26,27,28,29,30,31)) {
+                $bytes = [byte[]]::new(320)
+
+                [uint32]$first = 14550000L -bor (
+                    ([long]$code -band 3) -shl 27
+                )
+
+                [uint32]$second = (
+                    ([long]$code -band 28) -shl 27
+                )
+
+                [System.BitConverter]::GetBytes($first).CopyTo($bytes, 0)
+                [System.BitConverter]::GetBytes($second).CopyTo($bytes, 4)
+                [System.Text.Encoding]::ASCII.GetBytes('INVALID ').CopyTo($bytes, 12)
+
+                $rejected = $false
+
+                try {
+                    $null = ConvertFrom-TraktChannelBytes $bytes -Version 10
+                } catch {
+                    $rejected = $true
+                }
+
+                if (-not $rejected) {
+                    throw "Reserved tuning code accepted: $code"
+                }
+            }
+
+            $true
+        }
+
         'Acknowledgement remains schema one' = {
             [byte[]]$bytes = @(84,75,67,65,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0)
             if ($null -eq (Find-TraktChannelReply $bytes TKCA)) { throw 'Ack rejected.' }

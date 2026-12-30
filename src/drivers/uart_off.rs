@@ -1,14 +1,6 @@
 //! Absent UART endpoint for builds without the uart feature.
-//!
-//! Tx has no state, buffers, counters, DMA ownership, or peripheral access.
-//! Requests are always absent. Output requests are discarded without
-//! invoking an export callback or claiming that anything was transmitted.
-//! Keeping the concrete foreground interface avoids a second application
-//! loop and introduces no dynamic dispatch or platform abstraction.
-//!
-//! Initialization performs no hardware setup. Startup and common failure
-//! handling still retain their independent cleanup of inherited peripherals.
-//! Selecting this module does not weaken that mandatory cleanup.
+//! Tx has no state, buffers, counters, DMA ownership, or peripheral access. Requests are always absent. Output requests are discarded without invoking an export callback or claiming that anything was transmitted. Keeping the concrete foreground interface avoids a second application loop and introduces no dynamic dispatch or platform abstraction.
+//! Initialization performs no hardware setup. Startup and common failure handling still retain their independent cleanup of inherited peripherals. Selecting this module does not weaken that mandatory cleanup.
 
 use crate::ui::Frame;
 
@@ -33,8 +25,7 @@ pub(crate) fn diagnostic() -> SerialView {
 pub(crate) struct Tx;
 
 impl Tx {
-    /// Matches the concrete transport constructor used by startup.
-    /// No clock validation or device access is needed for an absent endpoint.
+    /// Matches the concrete transport constructor used by startup. No clock validation or device access is needed for an absent endpoint.
     pub(crate) unsafe fn initialize(_pclk: u32) -> Option<Self> {
         Some(Self)
     }

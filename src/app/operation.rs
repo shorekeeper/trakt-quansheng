@@ -1,49 +1,13 @@
 //! Saved VFO/channel profiles, direct tuning, and carrier-resume scanning.
-//!
-//! A and B are independent VFOs, not simultaneous receivers. Each retains
-//! an other-band frequency, TX route, and separate RX/TX signal selection.
-//! Channel mode recalls a complete profile without modifying either VFO.
-//! An empty slot disables reception and provides no transmit destination.
-//!
-//! Each VFO additionally retains its CW modulation choice. CW uses a fixed
-//! 100 Hz manual increment, narrow baseband reception, no signaling, and
-//! simplex TX. The saved voice width and tuning step remain unchanged.
-//! A composition without CW retains the choice but disables its RF request;
-//! selecting FM or AM explicitly leaves that unsupported mode.
-//!
-//! Current channel-wire slots do not carry CW. Store VFO therefore refuses
-//! a CW VFO instead of silently storing it as FM. Channel mode and both VFO
-//! modulation choices remain independent.
-//!
-//! The static bank contains sixteen explicit twenty-byte slots, totaling
-//! 320 bytes. Each populated slot packs its profile and eight printable
-//! ASCII name bytes. Empty slots are entirely zero. Copy and exchange retain
-//! the complete profile; Store VFO replaces profile data and preserves an
-//! occupied slot's name. Mutation never writes Flash directly.
-//!
-//! Scan waits for the requested receive profile, then uses configured dwell,
-//! hold, direction, skipped-slot, and resume preferences. Carrier detection
-//! is separate from signaling audio. Monitor, SQL zero, PTT, an RX failure,
-//! direct input, and manual tuning stop scanning.
-//!
-//! Frequency entry uses six or seven integer kHz digits. An entry opened
-//! at 1000 MHz or above selects seven digits; otherwise it selects six.
-//! F on an empty field toggles the length. F on a nonempty field deletes
-//! one digit. The final required digit automatically accepts an admitted
-//! frequency. Prefixes are never guessed to mean a different input length.
-//!
-//! Invalid complete input stays visible without changing tuning. The next
-//! digit starts a fresh candidate of the same length. EXIT discards entry;
-//! MENU on incomplete input reports refusal rather than accepting a prefix.
-//!
-//! Reception is suppressed during entry. Automatic acceptance changes only
-//! the selected VFO frequency, not its RX enable choice or TX route. Retained
-//! offsets that no longer resolve must block TX rather than being clamped.
-//!
-//! Snapshot maps all persistent fields, including channel routes and signal
-//! pairs. Restore validates the complete Snapshot before changing the bank
-//! or operation state. Temporary RX admission starts disabled; Panel applies
-//! its Load policy after successful restoration.
+//! A and B are independent VFOs, not simultaneous receivers. Each retains an other-band frequency, TX route, and separate RX/TX signal selection. Channel mode recalls a complete profile without modifying either VFO. An empty slot disables reception and provides no transmit destination.
+//! Each VFO retains its CW modulation and independent tuning position. CW defaults to 100 Hz, narrow baseband reception, no signaling and simplex TX. Its Step editor never replaces the saved voice increment. Frequency changes preserve the selected modulation and route intent. A composition without CW retains the choice but disables its RF request; selecting FM or AM explicitly leaves that unsupported mode.
+//! Current channel-wire slots do not carry CW. Store VFO therefore refuses a CW VFO instead of silently storing it as FM. Channel mode and both VFO modulation choices remain independent.
+//! The static bank contains sixteen explicit twenty-byte slots, totaling 320 bytes. Each populated slot packs its profile and eight printable ASCII name bytes. Empty slots are entirely zero. Copy and exchange retain the complete profile; Store VFO replaces profile data and preserves an occupied slot's name. Mutation never writes Flash directly.
+//! Scan waits for the requested receive profile, then uses configured dwell, hold, direction, skipped-slot, and resume preferences. Carrier detection is separate from signaling audio. Monitor, SQL zero, PTT, an RX failure, direct input, and manual tuning stop scanning.
+//! Frequency entry retains five decimal MHz positions down to ten hertz. Normal and wide fields contain eight and nine digits respectively. F on an empty field toggles the number of MHz digits. F on a nonempty field deletes one digit. A full field accepts automatically.
+//! MENU accepts a prefix containing at least the three integer-kHz digits. Missing fractional digits are zero-filled. Input is never rounded to the selected tuning increment or an adjacent service-channel center. Invalid complete values stay editable. EXIT discards the candidate.
+//! Reception is suppressed during entry. Automatic acceptance changes only the selected VFO frequency, not its RX enable choice or TX route. Retained offsets that no longer resolve must block TX rather than being clamped.
+//! Snapshot maps all persistent fields, including channel routes and signal pairs. Restore validates the complete Snapshot before changing the bank or operation state. Temporary RX admission starts disabled; Panel applies its Load policy after successful restoration.
 
 use core::ptr::addr_of_mut;
 
@@ -77,7 +41,7 @@ impl Slot {
     }
 
     const fn channel(self) -> Option<Channel> {
-        match Channel::decode(&self.bytes, 9) {
+        match Channel::decode(&self.bytes, 10) {
             Some(channel) => channel,
             None => None,
         }
@@ -109,6 +73,8 @@ impl Bank {
         if index >= 16 { None } else { self.slots[index].tune() }
     }
 
+    /// Decode one selected slot at a shared call boundary. The returned channel is detached from the packed bank, so a later confirmed mutation cannot invalidate the caller's value.
+    #[inline(never)]
     pub(super) const fn channel(&self, index: usize) -> Option<Channel> {
         if index >= Self::capacity() {
             None
@@ -125,9 +91,7 @@ impl Bank {
         true
     }
 
-    /// Copies the complete checked profile, including its name.
-    /// Destination replacement requires confirmation by the UI owner.
-    /// A failed validation leaves both slots unchanged.
+    /// Copies the complete checked profile, including its name. Destination replacement requires confirmation by the UI owner. A failed validation leaves both slots unchanged.
     pub(super) const fn copy_slot(&mut self, source: usize, destination: usize) -> bool {
         if source >= Self::capacity()
             || destination >= Self::capacity()
@@ -144,9 +108,7 @@ impl Bank {
         self.update(destination, channel)
     }
 
-    /// Moves into an empty destination or exchanges two populated slots.
-    /// Exchanging preserves both profiles instead of silently discarding
-    /// the destination. Both entries are validated before the first write.
+    /// Moves into an empty destination or exchanges two populated slots. Exchanging preserves both profiles instead of silently discarding the destination. Both entries are validated before the first write.
     pub(super) const fn move_slot(&mut self, source: usize, destination: usize) -> bool {
         if source >= Self::capacity()
             || destination >= Self::capacity()
@@ -171,9 +133,7 @@ impl Bank {
         true
     }
 
-    /// Store the complete active VFO profile, including route and directional
-    /// signaling. An occupied slot retains its name; an empty slot receives spaces.
-    /// The destination index and complete candidate validate before mutation.
+    /// Store the complete active VFO profile, including route and directional signaling. An occupied slot retains its name; an empty slot receives spaces. The destination index and complete candidate validate before mutation.
     pub(super) const fn store_vfo(
         &mut self,
         destination: usize,
@@ -224,16 +184,13 @@ impl Bank {
         count
     }
 
-    /// All wire schemas contain sixteen twenty-byte slots. Schema one
-    /// has simplex fields, two adds routes, three adds TX CTCSS, and four
+    /// All wire schemas contain sixteen twenty-byte slots. Schema one has simplex fields, two adds routes, three adds TX CTCSS, and four
         /// adds independent RX CTCSS. Five adds tagged TX DCS; six adds RX DCS.
-    /// Seven adds AM and aviation RX; eight extends RX to 50..<630 MHz.
-    /// Nine adds 840..1300 MHz using the extra frequency bit.
-    /// Older schemas retain their original frequency and field restrictions.
-    /// All slots validate before live mutation.
-    /// Reject the entire bank before any live slot is changed.
+    /// Seven adds AM and aviation RX; eight extends RX to 50..<630 MHz. Nine adds 840..1300 MHz using the extra frequency bit. Ten assigns the high route bits to the extended tuning catalog. Older schemas retain their original frequency and field restrictions. All slots validate before live mutation. Reject the entire bank before any live slot is changed.
     pub(super) const fn validate_wire(bytes: &[u8], version: u8) -> Option<u32> {
-        if bytes.len() != 320 || !matches!(version, 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9) { return None; }
+        if bytes.len() != 320 || !matches!(version, 1..=10) {
+            return None;
+        }
         let mut count = 0;
         let mut index = 0;
         while index < 16 {
@@ -248,8 +205,7 @@ impl Bank {
         Some(count)
     }
 
-    /// RAM slots use the same explicit schema-nine bytes as current export.
-    /// The transport copies this bank into its stable output packet.
+    /// RAM slots use the same explicit schema-ten bytes as current export. The transport copies this bank into its stable output packet.
     pub(super) const fn export_wire(&self, bytes: &mut [u8]) {
         assert!(bytes.len() == 320);
         let mut index = 0;
@@ -333,8 +289,7 @@ impl Bank {
 #[no_mangle]
 static mut TRAKT_CHANNELS: Bank = Bank::new();
 
-/// borrow once after BSS initialization. No other execution context
-/// may access TRAKT_CHANNELS while the returned reference exists.
+/// borrow once after BSS initialization. No other execution context may access TRAKT_CHANNELS while the returned reference exists.
 pub(super) unsafe fn channel_bank() -> &'static mut Bank {
     unsafe { &mut *addr_of_mut!(TRAKT_CHANNELS) }
 }
@@ -343,6 +298,7 @@ pub(super) unsafe fn channel_bank() -> &'static mut Bank {
 struct Vfo {
     tune: Tune,
     cw: bool,
+    cw_step: u8,
     other: u32,
     transmit: crate::profile::Tx,
     tx_signal: u16,
@@ -354,6 +310,7 @@ impl Vfo {
         Self {
             tune: Tune::initial(band),
             cw: false,
+            cw_step: crate::steps::CW_DEFAULT,
             other: other.initial(),
             transmit: crate::profile::Tx::Simplex,
             tx_signal: 0,
@@ -495,7 +452,7 @@ impl Entry {
         }
     }
 
-    const fn preview(&self) -> [u8; 8] {
+    const fn preview(&self) -> [u8; 10] {
         crate::frequency_entry::preview(self.value, self.digits, self.wide)
     }
 }
@@ -586,6 +543,8 @@ impl Operation {
         self.vfos[index].cw
     }
 
+    /// A channel recall never inherits the CW flag of its underlying VFO. Input dispatch, presentation, receive selection and transmitter admission share this projection without copying a profile.
+    #[inline(never)]
     pub(super) const fn cw_selected(&self) -> bool {
         matches!(self.mode, Mode::Vfo) && self.vfos[self.active].cw
     }
@@ -601,15 +560,12 @@ impl Operation {
         }
     }
 
-    /// Resolve transmission from the selected VFO or recalled channel profile.
-    /// An empty channel has no destination. Route errors remain explicit and
-    /// cannot authorize fallback to the receive frequency.
+    /// Resolve transmission from the selected VFO or recalled channel profile. An empty channel has no destination. Route errors remain explicit and cannot authorize fallback to the receive frequency.
     pub(super) const fn transmit_frequency(&self, bank: &Bank) -> Result<u32, u32> {
         self.transmit_with(bank, crate::slope::Settings::new())
     }
 
-    /// Resolve the selected profile without mutating its stored tune or route.
-    /// SlopeCast applies only to AM and is refused when absent or disabled.
+    /// Resolve the selected profile without mutating its stored tune or route. SlopeCast applies only to AM and is refused when absent or disabled.
     pub(super) const fn transmit_with(
         &self, bank: &Bank, slope: crate::slope::Settings,
     ) -> Result<u32, u32> {
@@ -651,8 +607,7 @@ impl Operation {
         }
     }
 
-    /// Apply a detached VFO edit only if its current RX/TX relationship
-    /// resolves. Later RX tuning may block it, but must not erase it.
+    /// Apply a detached VFO edit only if its current RX/TX relationship resolves. Later RX tuning may block it, but must not erase it.
     pub(super) const fn set_tx_route(&mut self, route: crate::profile::Tx) -> bool {
         if !matches!(self.mode, Mode::Vfo)
             || route.frequency(self.vfos[self.active].tune.frequency).is_err()
@@ -707,6 +662,7 @@ impl Operation {
     }
 
     /// AM bypasses saved tone selectors without erasing either direction.
+    #[inline(never)]
     pub(super) const fn rx_signal(&self, bank: &Bank) -> u16 {
         if self.cw_selected() || matches!(self.tune(bank), Some(tune) if tune.am) {
             return 0;
@@ -780,6 +736,13 @@ impl Operation {
         self.vfos[self.active].tune
     }
 
+    /// CW retains an independent step position. Its frequency remains nominal; the receiver alone applies the selected beat offset.
+    pub(super) const fn cw_step(&self) -> u32 {
+        crate::steps::at(self.vfos[self.active].cw_step as u32)
+    }
+
+    /// Resolve the selected tuning fields without constructing a transmit route or a receiver request. An empty channel remains unavailable rather than falling back to the active VFO.
+    #[inline(never)]
     pub(super) const fn tune(&self, bank: &Bank) -> Option<Tune> {
         match self.mode {
             Mode::Vfo => Some(self.vfos[self.active].tune),
@@ -796,7 +759,7 @@ impl Operation {
         self.entry.is_some() && matches!(self.notice, 6 | 8)
     }
 
-    pub(super) const fn preview(&self) -> Option<[u8; 8]> {
+    pub(super) const fn preview(&self) -> Option<[u8; 10]> {
         match self.entry {
             Some(entry) => Some(entry.preview()),
             None => None,
@@ -862,9 +825,7 @@ impl Operation {
         }
     }
 
-    /// Applies one menu value. VFO-only fields cannot modify a recalled
-    /// channel, and changing any receive option cancels scanning.
-    /// Display settings are owned by Panel and are rejected here.
+    /// Applies one menu value. VFO-only fields cannot modify a recalled channel, and changing any receive option cancels scanning. Display settings are owned by Panel and are rejected here.
     pub(super) const fn configure(&mut self, setting: super::menu::Setting, value: u32) -> bool {
         use super::menu::Setting;
 
@@ -895,10 +856,16 @@ impl Operation {
             Setting::Width if value < 2 && matches!(self.mode, Mode::Vfo) => {
                 self.vfos[self.active].tune.narrow = value != 0;
             }
-            Setting::Step if value < 3 && matches!(self.mode, Mode::Vfo) => {
-                self.vfos[self.active].tune.step = match value {
-                    0 => 12_500, 1 => 25_000, _ => 100_000,
-                };
+            Setting::Step if value < crate::steps::COUNT
+                && matches!(self.mode, Mode::Vfo) =>
+            {
+                let vfo = &mut self.vfos[self.active];
+
+                if vfo.cw {
+                    vfo.cw_step = value as u8;
+                } else {
+                    vfo.tune.step = crate::steps::at(value);
+                }
             }
             Setting::Sql if value < 10 => self.squelch = value as u8,
             Setting::Monitor if value < 2 => self.monitor = value != 0,
@@ -940,8 +907,7 @@ impl Operation {
             if !matches!(event.edge, Edge::Down) { return; }
 
             if let Some(value) = digit(event.key) {
-                // A complete valid candidate already closed the editor.
-                // A retained complete value therefore belongs to rejected input.
+                // A complete valid candidate already closed the editor. A retained complete value therefore belongs to rejected input.
                 if entry.digits == crate::frequency_entry::count(entry.wide) {
                     entry.value = 0;
                     entry.digits = 0;
@@ -973,7 +939,13 @@ impl Operation {
                     self.entry = None;
                 }
                 None => {
-                    self.notice = if entry.digits == crate::frequency_entry::count(entry.wide) { 6 } else { 8 };
+                    self.notice = if entry.digits
+                        < crate::frequency_entry::count(entry.wide) - 2
+                    {
+                        8
+                    } else {
+                        6
+                    };
                 }
             }
             return;
@@ -993,10 +965,15 @@ impl Operation {
                 }
                 Mode::Vfo => {
                     let vfo = &mut self.vfos[self.active];
+
+                    let step = if vfo.cw {
+                        crate::steps::at(vfo.cw_step as u32)
+                    } else {
+                        vfo.tune.step
+                    };
+
                     vfo.tune.frequency = vfo.band().shift_receive(
-                        vfo.tune.frequency,
-                        if vfo.cw { 100 } else { vfo.tune.step },
-                        up,
+                        vfo.tune.frequency, step, up,
                     );
                 }
             }
@@ -1026,12 +1003,19 @@ impl Operation {
             Key::Two => {
                 self.scan.stop();
                 if matches!(self.mode, Mode::Vfo) {
-                    let tune = &mut self.vfos[self.active].tune;
-                    tune.step = match tune.step {
-                        12_500 => 25_000,
-                        25_000 => 100_000,
-                        _ => 12_500,
-                    };
+                    let vfo = &mut self.vfos[self.active];
+
+                    if vfo.cw {
+                        vfo.cw_step = if vfo.cw_step as u32 + 1
+                            == crate::steps::COUNT
+                        {
+                            0
+                        } else {
+                            vfo.cw_step + 1
+                        };
+                    } else {
+                        vfo.tune.step = crate::steps::next(vfo.tune.step);
+                    }
                 }
             }
             Key::Three => {
@@ -1179,12 +1163,12 @@ impl Operation {
                     if current <= lower {
                         upper
                     } else {
-                        current.saturating_sub(vfo.tune.step).max(lower)
+                        crate::steps::shift(current, vfo.tune.step, false).max(lower)
                     }
                 } else if current >= upper {
                     lower
                 } else {
-                    current.saturating_add(vfo.tune.step).min(upper)
+                    crate::steps::shift(current, vfo.tune.step, true).min(upper)
                 };
             }
         }
@@ -1195,7 +1179,9 @@ impl Operation {
         let mut state = Snapshot { words: [0; 148] };
         crate::app::preferences::Preferences::new().write(&mut state.words);
         state.words[108] = crate::app::appearance::Settings::new().word();
-        state.words[109] = crate::app::tx_options::DEFAULT_TOT as u32;
+        state.words[109] = crate::app::tx_options::DEFAULT_TOT as u32
+            | (crate::steps::cw_encode(self.vfos[0].cw_step) << 8)
+            | (crate::steps::cw_encode(self.vfos[1].cw_step) << 13);
         state.words[0] = light as u32;
         state.words[1] = period;
         state.words[2] = self.active as u32;
@@ -1248,8 +1234,7 @@ impl Operation {
         state
     }
 
-    /// Validation precedes any state change. Runtime admission starts off:
-    /// no stored field can restore RX, monitor, scanning, or an input edit.
+    /// Validation precedes any state change. Runtime admission starts off: no stored field can restore RX, monitor, scanning, or an input edit.
     #[inline(never)]
     pub(super) const fn restore(&mut self, bank: &mut Bank, state: &Snapshot) -> bool {
         if !state.valid() { return false; }
@@ -1258,7 +1243,8 @@ impl Operation {
         self.active = state.words[2] as usize;
         self.slot = state.words[3] as usize;
         self.mode = if state.words[4] == 0 { Mode::Vfo } else { Mode::Channel };
-        self.squelch = state.words[5] as u8;
+        // Panel separately restores the identification extension.
+        self.squelch = (state.words[5] & 255) as u8;
 
         let mut index = 0;
         while index < 2 {
@@ -1270,6 +1256,12 @@ impl Operation {
                     am: state.words[at + 3] & 2 != 0, narrow: state.words[at + 3] & 1 != 0,
                 },
                 cw: state.words[at + 3] & 4 != 0,
+                cw_step: match crate::steps::cw_decode(
+                    (state.words[109] >> (8 + index * 5)) & 31,
+                ) {
+                    Some(value) => value,
+                    None => panic!("validated CW step rejected"),
+                },
                 other: state.words[at + 1],
                 tx_signal: state.words[130 + index] as u16,
                 rx_signal: (state.words[130 + index] >> 16) as u16,
@@ -1356,6 +1348,20 @@ const _: () = {
         assert!(operation.active_vfo().frequency == before.frequency + 100);
         assert!(operation.active_vfo().step == before.step);
         assert!(operation.storable_vfo().is_none());
+        assert!(operation.cw_step() == 100);
+
+        assert!(operation.configure(Setting::Step, 9));
+        assert!(operation.cw_step() == 6_250);
+        assert!(operation.active_vfo().step == before.step);
+
+        let frequency = operation.active_vfo().frequency;
+        operation.handle(press(Key::Up), &mut bank);
+        assert!(operation.active_vfo().frequency == frequency + 6_250);
+        operation.handle(press(Key::Down), &mut bank);
+        assert!(operation.active_vfo().frequency == frequency);
+
+        assert!(!operation.configure(Setting::Step, crate::steps::COUNT));
+        assert!(operation.cw_step() == 6_250);
 
         let saved = operation.snapshot(&bank, true, 250);
         assert!(saved.valid());
@@ -1363,8 +1369,11 @@ const _: () = {
         let mut loaded = Operation::new();
         assert!(loaded.restore(&mut bank, &saved));
         assert!(loaded.cw_selected());
+        assert!(loaded.cw_step() == 6_250);
+        assert!(loaded.active_vfo().step == before.step);
         assert!(loaded.configure(Setting::Vfo, 1));
         assert!(!loaded.cw_selected());
+        assert!(loaded.cw_step() == 100);
         assert!(loaded.configure(Setting::Vfo, 0));
         assert!(loaded.cw_selected());
         assert!(loaded.configure(Setting::Demod, 1));
@@ -1381,6 +1390,69 @@ const fn press(key: Key) -> Event {
 }
 
 const _: () = {
+    use super::menu::Setting;
+
+    let mut operation = Operation::new();
+    let mut bank = Bank::new();
+
+    assert!(operation.configure(Setting::Step, 9));
+    assert!(operation.active_vfo().step == 6_250);
+
+    let original = operation.active_vfo().frequency;
+
+    operation.handle(press(Key::Eight), &mut bank);
+
+    let digits = [
+        Key::Four, Key::Four, Key::Six, Key::Zero,
+        Key::Eight, Key::One, Key::Two, Key::Five,
+    ];
+
+    let mut index = 0;
+
+    while index < digits.len() {
+        operation.handle(press(digits[index]), &mut bank);
+
+        if index < 7 {
+            assert!(operation.editing());
+            assert!(operation.active_vfo().frequency == original);
+        }
+
+        index += 1;
+    }
+
+    assert!(!operation.editing());
+    assert!(operation.active_vfo().frequency == 446_081_250);
+    assert!(matches!(
+        super::grid::pmr(operation.active_vfo().frequency), Some(7),
+    ));
+
+    let saved = operation.snapshot(&bank, true, 250);
+    assert!(saved.valid());
+
+    let mut restored = Operation::new();
+    assert!(restored.restore(&mut bank, &saved));
+    assert!(restored.active_vfo().frequency == 446_081_250);
+    assert!(restored.active_vfo().step == 6_250);
+
+    assert!(restored.configure(Setting::Step, 13));
+    assert!(restored.active_vfo().step == 12_500);
+
+    restored.handle(press(Key::Up), &mut bank);
+    assert!(restored.active_vfo().frequency == 446_093_750);
+
+    restored.handle(press(Key::Down), &mut bank);
+    assert!(restored.active_vfo().frequency == 446_081_250);
+
+    restored.handle(press(Key::Eight), &mut bank);
+    restored.handle(press(Key::Four), &mut bank);
+    restored.handle(press(Key::Menu), &mut bank);
+
+    assert!(restored.editing() && restored.entry_refused());
+    assert!(restored.notice == 8);
+    assert!(restored.active_vfo().frequency == 446_081_250);
+};
+
+const _: () = {
     let mut operation = Operation::new();
     let mut bank = Bank::new();
     let original = operation.active_vfo().frequency;
@@ -1388,8 +1460,8 @@ const _: () = {
     operation.handle(press(Key::Eight), &mut bank);
 
     let invalid = [
-        Key::Six, Key::Three, Key::Zero,
-        Key::Zero, Key::Zero, Key::Zero,
+        Key::Six, Key::Three, Key::Zero, Key::Zero,
+        Key::Zero, Key::Zero, Key::Zero, Key::Zero,
     ];
     let mut index = 0;
     while index < invalid.len() {
@@ -1407,22 +1479,25 @@ const _: () = {
         Some(value) => value,
         None => panic!("rejected frequency candidate lost"),
     };
-    assert!(candidate.digits == 5 && candidate.value == 63000);
+    assert!(candidate.digits == 7 && candidate.value == 6300000);
     assert!(!operation.entry_refused());
     operation.handle(press(Key::Menu), &mut bank);
-    assert!(operation.notice == 8 && operation.entry_refused());
+    assert!(operation.notice == 6 && operation.entry_refused());
 
     operation.handle(press(Key::Zero), &mut bank);
     assert!(operation.notice == 6 && operation.entry_refused());
 
-    // A digit after a complete refusal begins a fresh six-digit candidate.
+    // A digit after a complete refusal begins a fresh candidate.
     operation.handle(press(Key::Zero), &mut bank);
     let candidate = match operation.entry {
         Some(value) => value,
         None => panic!("replacement frequency candidate lost"),
     };
     assert!(candidate.digits == 1 && candidate.value == 0);
-    let remaining = [Key::Five, Key::Zero, Key::Zero, Key::Zero];
+    let remaining = [
+        Key::Five, Key::Zero, Key::Zero,
+        Key::Zero, Key::Zero, Key::Zero,
+    ];
     index = 0;
     while index < remaining.len() {
         operation.handle(press(remaining[index]), &mut bank);
@@ -1679,6 +1754,8 @@ const _: () = {
         operation.handle(press(digits[index]), &mut bank);
         index += 1;
     }
+    assert!(operation.editing());
+    operation.handle(press(Key::Menu), &mut bank);
     assert!(!operation.editing());
     assert!(operation.vfos[1].tune.frequency == 145_500_000);
     assert!(operation.vfos[1].other == 433_500_000);
@@ -1692,7 +1769,18 @@ const _: () = {
     entry.push(5);
     entry.push(0);
     entry.push(0);
+    // Six digits form an integer-kHz candidate. Two additional zeroes complete the ten-hertz field without changing its frequency.
+    assert!(entry.digits == 6 && entry.value == 433500);
+    assert!(matches!(entry.frequency(), Some(433_500_000)));
+
+    entry.push(0);
+    assert!(entry.digits == 7);
+    entry.push(0);
+    assert!(entry.digits == 8 && entry.value == 43350000);
+
+    // A complete field cannot accumulate a ninth digit.
     entry.push(9);
+    assert!(entry.digits == 8 && entry.value == 43350000);
     assert!(matches!(entry.frequency(), Some(433_500_000)));
     let preview = entry.preview();
     assert!(preview[0] == b'4' && preview[3] == b'.' && preview[6] == b'0');
@@ -2015,13 +2103,13 @@ const _: () = {
     assert!(matches!(operation.entry, Some(entry) if entry.wide));
 
     let digits = [
-        Key::One, Key::Zero, Key::Zero, Key::Zero,
-        Key::Zero, Key::Zero, Key::Zero,
+        Key::One, Key::Zero, Key::Zero, Key::Zero, Key::Zero,
+        Key::Zero, Key::Zero, Key::Zero, Key::Zero,
     ];
     let mut index = 0;
     while index < digits.len() {
         operation.handle(press(digits[index]), &mut bank);
-        if index < 6 {
+        if index < 8 {
             assert!(operation.editing());
             assert!(operation.active_vfo().frequency == 145_500_000);
         }
@@ -2034,7 +2122,7 @@ const _: () = {
     operation.handle(press(Key::Eight), &mut bank);
     assert!(matches!(operation.entry, Some(entry) if entry.wide));
     index = 0;
-    while index < 7 {
+    while index < 9 {
         operation.handle(press(Key::Nine), &mut bank);
         index += 1;
     }

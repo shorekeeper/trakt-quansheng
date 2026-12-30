@@ -1,16 +1,7 @@
 //! Compiler-evaluated comparisons against direct pixel equations.
-//!
-//! A patterned initial framebuffer exposes accidental clearing or retention
-//! outside a requested region. Every comparison checks all 1024 bytes, not
-//! just the pixels expected to change.
-//!
-//! Shape expectations are calculated at each visible coordinate without
-//! using the production rectangle engine or its page masks. Text expectations
-//! expand font pixels directly, including opaque spacing and bottom margins.
-//! Font tables are shared input; clipping and destination writes are not.
-//!
-//! Separate constant initializers bound each evaluation. These fixtures have
-//! no runtime entry, static framebuffer, peripheral access, or heap storage.
+//! A patterned initial framebuffer exposes accidental clearing or retention outside a requested region. Every comparison checks all 1024 bytes, not just the pixels expected to change.
+//! Shape expectations are calculated at each visible coordinate without using the production rectangle engine or its page masks. Text expectations expand font pixels directly, including opaque spacing and bottom margins. Font tables are shared input; clipping and destination writes are not.
+//! Separate constant initializers bound each evaluation. These fixtures have no runtime entry, static framebuffer, peripheral access, or heap storage.
 
 use super::{font, Frame};
 
@@ -36,8 +27,7 @@ const fn equal(actual: &Frame, expected: &Frame) {
     }
 }
 
-/// action zero clears, one sets, two inverts. Border selects outline tests;
-/// inversion is a filled-rectangle operation and has no outline API.
+/// action zero clears, one sets, two inverts. Border selects outline tests; inversion is a filled-rectangle operation and has no outline API.
 const fn shape(
     x: i16,
     y: i16,
@@ -101,8 +91,7 @@ const fn outline(x: i16, y: i16, width: u16, height: u16) {
     shape(x, y, width, height, 1, true);
 }
 
-/// Independent scalar mapping from cell pixels to font pixels. The input
-/// traversal limit is part of the renderer contract even for negative x.
+/// Independent scalar mapping from cell pixels to font pixels. The input traversal limit is part of the renderer contract even for negative x.
 const fn text(x: i16, y: i16, value: &[u8], size: font::Size) {
     let mut actual = patterned();
     let mut expected = Frame { bytes: actual.bytes };
@@ -136,8 +125,7 @@ const fn text(x: i16, y: i16, value: &[u8], size: font::Size) {
             let mut column = 0;
             while column < width {
                 let source_column = column / scale;
-                // Native Large digits use source rows directly, independently
-                // of the production column catalog and text-column writer.
+                // Native Large digits use source rows directly, independently of the production column catalog and text-column writer.
                 let on = match native {
                     Some(bitmap) => row < 14 && column >= 1 && column < 9
                         && bitmap[row] & (0x80 >> (column - 1)) != 0,
@@ -236,8 +224,7 @@ const _: () = text(
     font::Size::Large,
 );
 
-/// Compare padded decimal fields against explicit opaque text. Patterned
-/// pixels expose clearing outside the field and retained trailing digits.
+/// Compare padded decimal fields against explicit opaque text. Patterned pixels expose clearing outside the field and retained trailing digits.
 const fn decimal_field(x: i16, y: i16, value: u32, text: &[u8; 10]) {
     let mut actual = patterned();
     let mut expected = Frame { bytes: actual.bytes };

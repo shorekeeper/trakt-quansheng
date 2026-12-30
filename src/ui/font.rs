@@ -1,26 +1,9 @@
 //! Fixed Small and Normal glyphs with a shared vertical-column catalog.
-//!
-//! Row definitions describe 3x5 Small and 5x7 Normal bitmaps. The highest
-//! used row bit is the leftmost pixel. They also supply the independent
-//! scalar rendering fixtures. A static initializer transposes these rows
-//! into the column order consumed by the page-oriented text renderer.
-//!
-//! The catalog covers ASCII 32..93 inclusive, including both brackets.
-//! Each entry contains three Small columns followed by five Normal columns.
-//! Large letters and other symbols double the Normal columns. Large digits
-//! and the decimal point use the separate native 14-pixel table below.
-//! Bit zero of a column is its top pixel; unused bottom bits remain clear.
-//!
-//! Lowercase maps to uppercase. Unsupported bytes use the question-mark
-//! bitmap. The catalog includes fallback entries for unsupported characters
-//! inside its contiguous range, avoiding a separate character-index table.
-//!
-//! There is one immutable 496-byte catalog and no runtime initialization,
-//! glyph cache, UTF-8 decoder, proportional spacing, or writable font state.
-//!
-//! A separate 160-byte table holds 8x14 digits with two-pixel strokes for
-//! primary frequencies. It is transposed at compile time like the catalog;
-//! the decimal point is a 2x2 column pair on the digit baseline.
+//! Row definitions describe 3x5 Small and 5x7 Normal bitmaps. The highest used row bit is the leftmost pixel. They also supply the independent scalar rendering fixtures. A static initializer transposes these rows into the column order consumed by the page-oriented text renderer.
+//! The catalog covers ASCII 32..93 inclusive, including both brackets. Each entry contains three Small columns followed by five Normal columns. Large letters and other symbols double the Normal columns. Large digits and the decimal point use the separate native 14-pixel table below. Bit zero of a column is its top pixel; unused bottom bits remain clear.
+//! Lowercase maps to uppercase. Unsupported bytes use the question-mark bitmap. The catalog includes fallback entries for unsupported characters inside its contiguous range, avoiding a separate character-index table.
+//! There is one immutable 496-byte catalog and no runtime initialization, glyph cache, UTF-8 decoder, proportional spacing, or writable font state.
+//! A separate 160-byte table holds 8x14 digits with two-pixel strokes for primary frequencies. It is transposed at compile time like the catalog; the decimal point is a 2x2 column pair on the digit baseline.
 
 pub(super) const fn rows(mut byte: u8) -> [u8; 7] {
     if byte >= b'a' && byte <= b'z' {
@@ -79,11 +62,7 @@ pub(super) const fn rows(mut byte: u8) -> [u8; 7] {
     }
 }
 
-/// Small has independent 3x5 glyphs; Normal uses 5x7 glyphs.
-/// Large retains 12x16 cells: native 8x14 digits are padded inside them,
-/// while letters and other symbols double the Normal bitmap. Compact
-/// frequency rendering uses the same digits with narrower spacing.
-/// Cell dimensions include opaque spacing and bottom margins.
+/// Small has independent 3x5 glyphs; Normal uses 5x7 glyphs. Large retains 12x16 cells: native 8x14 digits are padded inside them, while letters and other symbols double the Normal bitmap. Compact frequency rendering uses the same digits with narrower spacing. Cell dimensions include opaque spacing and bottom margins.
 #[derive(Clone, Copy)]
 pub(crate) enum Size {
     Small,
@@ -166,8 +145,7 @@ const fn compact(mut byte: u8) -> [u8; 5] {
     }
 }
 
-/// Transpose both source bitmaps into one eight-byte catalog entry.
-/// This function is used by the static initializer, not by frame drawing.
+/// Transpose both source bitmaps into one eight-byte catalog entry. This function is used by the static initializer, not by frame drawing.
 const fn vertical_catalog() -> [[u8; 8]; 62] {
     let mut table = [[0u8; 8]; 62];
     let mut index = 0;
@@ -210,12 +188,8 @@ const fn vertical_catalog() -> [[u8; 8]; 62] {
 
 static VERTICAL: [[u8; 8]; 62] = vertical_catalog();
 
-/// Borrow three or five columns directly from immutable storage. The slice
-/// contains glyph pixels only; the renderer supplies the blank spacing
-/// column and opaque bottom margin. Large borrows the Normal bitmap.
-///
-/// Character normalization is done once per glyph, not once per column.
-/// No reference to mutable storage or peripheral memory is involved.
+/// Borrow three or five columns directly from immutable storage. The slice contains glyph pixels only; the renderer supplies the blank spacing column and opaque bottom margin. Large borrows the Normal bitmap.
+/// Character normalization is done once per glyph, not once per column. No reference to mutable storage or peripheral memory is involved.
 pub(super) const fn vertical(mut byte: u8, size: Size) -> &'static [u8] {
     if byte >= b'a' && byte <= b'z' {
         byte -= 32;
@@ -231,10 +205,7 @@ pub(super) const fn vertical(mut byte: u8, size: Size) -> &'static [u8] {
     }
 }
 
-/// Spread eight input bits into the even positions of a sixteen-bit word,
-/// then duplicate them into the adjacent odd positions. Every source pixel
-/// becomes two vertical pixels. Normal glyphs use only seven source bits,
-/// leaving the doubled bottom margin clear.
+/// Spread eight input bits into the even positions of a sixteen-bit word, then duplicate them into the adjacent odd positions. Every source pixel becomes two vertical pixels. Normal glyphs use only seven source bits, leaving the doubled bottom margin clear.
 pub(super) const fn double_column(value: u8) -> u16 {
     let mut bits = value as u16;
     bits = (bits | (bits << 4)) & 0x0F0F;
@@ -243,9 +214,7 @@ pub(super) const fn double_column(value: u8) -> u16 {
     bits | (bits << 1)
 }
 
-/// Compare catalog output with direct expansion of the row definitions.
-/// Both supported and fallback bytes participate. The expected columns
-/// are computed without the catalog builder or double_column.
+/// Compare catalog output with direct expansion of the row definitions. Both supported and fallback bytes participate. The expected columns are computed without the catalog builder or double_column.
 const fn check_vertical(first: u16, end: u16) {
     assert!(first <= end && end <= 256);
     let sizes = [Size::Small, Size::Normal, Size::Large];
@@ -377,8 +346,7 @@ const fn big_catalog() -> [[u16; 8]; 10] {
 static BIG: [[u16; 8]; 10] = big_catalog();
 const POINT: [u16; 2] = [0x3000, 0x3000];
 
-/// Columns of one 14-pixel cell: eight for a digit, two for '.', none for
-/// any other byte. Callers supply formatted frequencies only.
+/// Columns of one 14-pixel cell: eight for a digit, two for '.', none for any other byte. Callers supply formatted frequencies only.
 pub(super) const fn big(byte: u8) -> &'static [u16] {
     match byte {
         b'0'..=b'9' => &BIG[(byte - b'0') as usize],
@@ -387,10 +355,7 @@ pub(super) const fn big(byte: u8) -> &'static [u16] {
     }
 }
 
-/// Source rows for independent fixed-cell raster fixtures, not runtime
-/// drawing. The eight-bit source begins one pixel inside a Large cell.
-/// For '.', bits 4 and 3 place its two columns at cell columns 4 and 5,
-/// with the two bottom glyph rows aligned to the digit baseline.
+/// Source rows for independent fixed-cell raster fixtures, not runtime drawing. The eight-bit source begins one pixel inside a Large cell. For '.', bits 4 and 3 place its two columns at cell columns 4 and 5, with the two bottom glyph rows aligned to the digit baseline.
 pub(super) const fn large_rows(byte: u8) -> Option<[u8; 14]> {
     match byte {
         b'0'..=b'9' => Some(BIG_ROWS[(byte - b'0') as usize]),
@@ -404,8 +369,7 @@ pub(super) const fn large_rows(byte: u8) -> Option<[u8; 14]> {
 
 const _: () = {
     assert!(core::mem::size_of::<[[u16; 8]; 10]>() == 160);
-    // Orientation: the outer column of 0 spans rows 2..11; the stem of 1
-    // spans every row.
+    // Orientation: the outer column of 0 spans rows 2..11; the stem of 1 spans every row.
     assert!(big_catalog()[0][0] == 0x0FFC);
     assert!(big_catalog()[1][3] == 0x3FFF);
 };

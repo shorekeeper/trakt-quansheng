@@ -1,26 +1,9 @@
 //! Factory PA-code interpolation for Low, Medium, High, and MAX.
-//!
-//! VHF calibration occupies nine bytes at 0F0; UHF occupies nine at 120.
-//! Each region contains three frequency anchors for Low, Medium, and High.
-//! The selected family determines which rows must pass validation.
-//!
-//! Low1..Low5 scale the factory Low anchors using band-specific divisors.
-//! Medium1..Medium5 divide the Low-to-Medium interval into five code steps,
-//! ending at factory Medium. High1..High3 use quarters one through three of
-//! the Medium-to-High interval. MAX uses the factory High row directly.
-//!
-//! Zero and FF are invalid calibrated PA codes. A subdivided interval rejects
-//! descending endpoint rows rather than reordering them. An unrelated row
-//! does not invalidate a family that does not use it.
-//!
-//! Interpolation converts frequency distances to ten-hertz units before
-//! multiplying the signed code difference, keeping the arithmetic inside i32.
-//! The resulting code is checked before constructing the fixed board PA/GPIO
-//! fields. Codes and subdivisions are not measured watts or equal RF steps.
-//!
-//! Battery limits come from the checked ordered calibration entries. The
-//! profile also carries crystal correction and the band-specific PA fields.
-//! Decoding performs no RF writes and does not grant transmit authorization.
+//! VHF calibration occupies nine bytes at 0F0; UHF occupies nine at 120. Each region contains three frequency anchors for Low, Medium, and High. The selected family determines which rows must pass validation.
+//! Low1..Low5 scale the factory Low anchors using band-specific divisors. Medium1..Medium5 divide the Low-to-Medium interval into five code steps, ending at factory Medium. High1..High3 use quarters one through three of the Medium-to-High interval. MAX uses the factory High row directly.
+//! Zero and FF are invalid calibrated PA codes. A subdivided interval rejects descending endpoint rows rather than reordering them. An unrelated row does not invalidate a family that does not use it.
+//! Interpolation converts frequency distances to ten-hertz units before multiplying the signed code difference, keeping the arithmetic inside i32. The resulting code is checked before constructing the fixed board PA/GPIO fields. Codes and subdivisions are not measured watts or equal RF steps.
+//! Battery limits come from the checked ordered calibration entries. The profile also carries crystal correction and the band-specific PA fields. Decoding performs no RF writes and does not grant transmit authorization.
 
 use super::calibration::Summary;
 use crate::app::tx_options::POWER_COUNT;

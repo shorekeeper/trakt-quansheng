@@ -1,15 +1,7 @@
 //! Independent watchdog owned by the foreground diagnostic.
-//!
-//! The configured timeout is 65536 LSI cycles: prescaler 64, reload 1023.
-//! LSI is independent of SysTick and its actual frequency is not measured.
-//! A stopped tick or stalled foreground therefore stops watchdog service.
-//!
-//! Configuration waits use a fixed polling budget and service an inherited
-//! IWDG while its settings are updated. A running window watchdog is rejected.
-//! Neither watchdog option bytes nor reset flags are modified.
-//!
-//! Debug halt freezes IWDG after the debug peripheral clock is enabled.
-//! A common-trap stop does not refresh it and is followed by a watchdog reset.
+//! The configured timeout is 65536 LSI cycles: prescaler 64, reload 1023. LSI is independent of SysTick and its actual frequency is not measured. A stopped tick or stalled foreground therefore stops watchdog service.
+//! Configuration waits use a fixed polling budget and service an inherited IWDG while its settings are updated. A running window watchdog is rejected. Neither watchdog option bytes nor reset flags are modified.
+//! Debug halt freezes IWDG after the debug peripheral clock is enabled. A common-trap stop does not refresh it and is followed by a watchdog reset.
 
 use crate::mcu;
 
@@ -23,9 +15,7 @@ pub(crate) struct Watchdog {
 
 impl Watchdog {
     /// Starts IWDG and verifies its configured prescaler and reload.
-    ///
-    /// the caller owns watchdog and RCC configuration. Interrupts
-    /// must be masked, and no other context may refresh or reconfigure IWDG.
+    /// the caller owns watchdog and RCC configuration. Interrupts must be masked, and no other context may refresh or reconfigure IWDG.
     pub(crate) unsafe fn initialize() -> Result<Self, u32> {
         let inherited_window = unsafe {
             if mcu::read(mcu::RCC + 0x3C) & (1 << 11) != 0 {

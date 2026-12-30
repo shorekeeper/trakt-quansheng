@@ -1,22 +1,7 @@
 //! Detached graphical and decimal VOX-threshold editing.
-//!
-//! The graph and decimal field select the same raw amplitude threshold.
-//! Arrows clamp with steps of 1, 16, or 256 counts; F cycles the step.
-//! Native menu editing remains available separately. This screen never
-//! changes enable or hang, starts TX, or accesses the RF transport.
-//!
-//! Digits build a detached one-to-five-digit decimal candidate. MENU accepts
-//! 1..65535; incomplete here means an empty field, not a fixed-width input.
-//! An invalid candidate remains editable. F deletes one digit while numeric
-//! input is active. Arrows leave numeric input and adjust the graph draft.
-//! EXIT discards the complete threshold draft.
-//!
-//! The graph starts at zero and uses a power-of-two upper bound above the
-//! draft, limited to 2047. It shows the comparator threshold and its cached
-//! event state, not a live microphone amplitude meter. Unknown state is
-//! explicit until the chip supplies an opening or closing event.
-//! Observations make no TX request on this screen. The editor owns scalar
-//! draft state only, not a sampler, event consumer, or framebuffer.
+//! The graph and decimal field select the same raw amplitude threshold. Arrows clamp with steps of 1, 16, or 256 counts; F cycles the step. Native menu editing remains available separately. This screen never changes enable or hang, starts TX, or accesses the RF transport.
+//! Digits build a detached one-to-five-digit decimal candidate. MENU accepts 1..65535; incomplete here means an empty field, not a fixed-width input. An invalid candidate remains editable. F deletes one digit while numeric input is active. Arrows leave numeric input and adjust the graph draft. EXIT discards the complete threshold draft.
+//! The graph starts at zero and uses a power-of-two upper bound above the draft, limited to 2047. It shows the comparator threshold and its cached event state, not a live microphone amplitude meter. Unknown state is explicit until the chip supplies an opening or closing event. Observations make no TX request on this screen. The editor owns scalar draft state only, not a sampler, event consumer, or framebuffer.
 
 use crate::drivers::keyboard::{Edge, Event, Key};
 use crate::ui::{font::Size, widgets, Frame};
@@ -65,8 +50,7 @@ impl Editor {
         }
     }
 
-    /// Hardware preview uses the detached arrow-selected draft. Decimal
-    /// input does not reprogram the detector before confirmation.
+    /// Hardware preview uses the detached arrow-selected draft. Decimal input does not reprogram the detector before confirmation.
     pub(super) const fn threshold(&self) -> u16 {
         self.draft.threshold
     }
@@ -148,15 +132,12 @@ impl Editor {
         let position = widgets::extent(
             self.draft.threshold as u32, maximum, 121,
         );
-        // This axis locates the selected comparator threshold only.
-        // Detector state is displayed as text below. No filled region is
-        // drawn because no microphone amplitude was measured during RX.
+        // This axis locates the selected comparator threshold only. Detector state is displayed as text below. No filled region is drawn because no microphone amplitude was measured during RX.
         frame.fill(3 + position as i16, 36, 1, 7, true);
         widgets::number(frame, 2, 44, 0, Size::Small);
         widgets::number(frame, 102, 44, maximum, Size::Small);
 
-        // Last nonzero VOX event subset in this detector ownership period.
-        // Ordinary polls retain it; retuning and detector shutdown clear it.
+        // Last nonzero VOX event subset in this detector ownership period. Ordinary polls retain it; retuning and detector shutdown clear it.
         if let Some(observation) = sample {
             frame.text_size(30, 44, b"EVT", Size::Small);
             widgets::hex(

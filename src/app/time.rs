@@ -1,11 +1,6 @@
 //! Wrapping deadlines and phase-preserving periodic work.
-//!
-//! Comparisons are unambiguous only when the separation is below half
-//! the u32 counter range. With millisecond ticks, all callers must resume
-//! within that range; a stopped counter does not advance deadlines.
-//!
-//! Late periodic work runs once. Its next deadline remains on the original
-//! phase, and the return value includes the skipped occurrences.
+//! Comparisons are unambiguous only when the separation is below half the u32 counter range. With millisecond ticks, all callers must resume within that range; a stopped counter does not advance deadlines.
+//! Late periodic work runs once. Its next deadline remains on the original phase, and the return value includes the skipped occurrences.
 
 pub(crate) const fn reached(now: u32, deadline: u32) -> bool {
     now.wrapping_sub(deadline) < 0x8000_0000
@@ -25,8 +20,7 @@ impl Periodic {
         }
     }
 
-    /// Returns zero before the deadline, otherwise the number of elapsed
-    /// occurrences. The caller executes one and accounts for the rest.
+    /// Returns zero before the deadline, otherwise the number of elapsed occurrences. The caller executes one and accounts for the rest.
     pub(crate) const fn poll(&mut self, now: u32) -> u32 {
         if !reached(now, self.next) {
             return 0;

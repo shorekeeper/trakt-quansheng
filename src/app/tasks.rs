@@ -1,27 +1,9 @@
 //! Bounded foreground tasks over concrete device owners.
-//!
-//! Load consumes at most one validated journal result. File service starts
-//! at most one requested journal operation. Their separate call boundaries
-//! keep large temporary snapshots out of the dispatcher's local lifetime.
-//!
-//! Radio service selects boot audio, UI feedback, or transmitter/receiver
-//! work. Request construction pins DW reception to the selected VFO while
-//! PTT or an engaged attempt requires it. TX policy and calibration use the
-//! resolved transmit frequency, independently of the RX request.
-//!
-//! A DW hop to an unselected CW VFO selects that VFO's beat offset with AUTO
-//! gain and an RSSI-gated speaker, so silent dwell does not open noise. The
-//! TX context keeps pitch zero there: hopping must not change transmitter
-//! PTT history, which follows the selected non-CW VFO.
-//!
-//! An acquiring transmitter has not admitted TX hardware and still requires
-//! a muted receiver pump with carrier SQL enabled. Other engaged TX phases
-//! exclude receiver pumping. The resulting owner supplies the watchdog
-//! guard's expected register controls.
-//!
-//! These functions are not threads or independent resource owners. All RF
-//! writes occur in the foreground except common non-returning shutdown.
-//! Call boundaries do not establish WCET or maximum call-chain stack usage.
+//! Load consumes at most one validated journal result. File service starts at most one requested journal operation. Their separate call boundaries keep large temporary snapshots out of the dispatcher's local lifetime.
+//! Radio service selects boot audio, UI feedback, or transmitter/receiver work. Request construction pins DW reception to the selected VFO while PTT or an engaged attempt requires it. TX policy and calibration use the resolved transmit frequency, independently of the RX request.
+//! A DW hop to an unselected CW VFO selects that VFO's beat offset with AUTO gain and an RSSI-gated speaker, so silent dwell does not open noise. The TX context keeps pitch zero there: hopping must not change transmitter PTT history, which follows the selected non-CW VFO.
+//! An acquiring transmitter has not admitted TX hardware and still requires a muted receiver pump with carrier SQL enabled. Other engaged TX phases exclude receiver pumping. The resulting owner supplies the watchdog guard's expected register controls.
+//! These functions are not threads or independent resource owners. All RF writes occur in the foreground except common non-returning shutdown. Call boundaries do not establish WCET or maximum call-chain stack usage.
 
 use super::{bench::Guard, feedback::Feedback, panel::Panel};
 use crate::drivers::{
@@ -54,8 +36,7 @@ pub(super) fn load(
     }
 }
 
-/// Start at most one requested settings operation. Save snapshots RAM once;
-/// completion and baseline acceptance remain with the journal and panel.
+/// Start at most one requested settings operation. Save snapshots RAM once; completion and baseline acceptance remain with the journal and panel.
 #[inline(never)]
 pub(super) fn files(
     now: u32,
@@ -78,9 +59,7 @@ pub(super) fn files(
     }
 }
 
-/// Service the current RF/audio owner once. Calibration and input are
-/// borrowed read-only; receiver and transmitter state cannot escape this
-/// call. The watchdog guard receives the resulting control expectation.
+/// Service the current RF/audio owner once. Calibration and input are borrowed read-only; receiver and transmitter state cannot escape this call. The watchdog guard receives the resulting control expectation.
 #[inline(never)]
 pub(super) fn radio(
     now: u32,
@@ -105,8 +84,7 @@ pub(super) fn radio(
         && !journal.busy() && journal.view().error == 0 && !feedback.busy();
     let automatic_voice = transmitter.vox_active();
     let receiving = receiver.view();
-    // CW compositions have neither comparator observations nor automatic
-    // voice admission, including when their selected VFO uses FM.
+    // CW compositions have neither comparator observations nor automatic voice admission, including when their selected VFO uses FM.
     let vox_request = if cfg!(feature = "cw") {
         false
     } else {
@@ -123,7 +101,8 @@ pub(super) fn radio(
             now,
             sample,
             rf_available,
-            input.ptt() || input.raw_ptt()
+            // Filtered PTT only: line-level audio referenced to the mic sleeve can pull single raw PB10 samples low without a press.
+            input.ptt()
                 || (transmitter.engaged() && !automatic_voice)
                 || (!transmitter.engaged()
                     && (receiving.signal || receiving.audio || receiving.error != 0)),
@@ -203,6 +182,19 @@ pub(super) fn radio(
             && !feedback.busy() && !transmitter.engaged(),
     );
 
+    #[cfg(feature = "ptt-id")]
+    {
+        transmitter.id_select(panel.identification());
+
+        receiver.id_select(
+            rf_available && panel.identification_rx()
+                && request.enabled && !request.am
+                && request.rx_signal == 0 && !request.monitor
+                && !transmitter.engaged()
+                && !input.ptt() && !input.raw_ptt(),
+        );
+    }
+
     let mut context = TxContext {
         #[cfg(feature = "cw")]
         cw_pitch: if dual_cw { 0 } else { cw.pitch },
@@ -220,6 +212,10 @@ pub(super) fn radio(
         cw_breakin: panel.cw_controls().breakin,
         #[cfg(feature = "cw")]
         cw_tail: panel.cw_tail_word(),
+        #[cfg(feature = "cw")]
+        cw_startup: panel.cw_start_options().0,
+        #[cfg(feature = "cw")]
+        cw_setup_wait: panel.cw_start_options().1,
         #[cfg(feature = "fsk")]
         fsk_status: panel.fsk_status(),
         #[cfg(feature = "fsk")]
@@ -242,9 +238,7 @@ pub(super) fn radio(
             && !journal.busy() && journal.view().error == 0,
         request,
         receiver: {
-            // Selection setters above change pending configuration, not
-            // the operational View. No receiver pump has occurred since
-            // receiving was captured. Admission validity remains separate.
+            // Selection setters above change pending configuration, not the operational View. No receiver pump has occurred since receiving was captured. Admission validity remains separate.
             let mut view = receiving;
             if vox_request && (!automatic_voice || transmitter.acquiring()) {
                 let (valid, occupied) = receiver.vox_admission(now);
@@ -262,9 +256,7 @@ pub(super) fn radio(
                         view.phase = crate::drivers::bk4829::receive::Phase::Wait;
                     }
 
-                    // This detached TX-admission snapshot includes immediate
-                    // RSSI occupancy. Receiver SQL, decoder thresholds, audio,
-                    // and the operational receiver view remain unchanged.
+                    // This detached TX-admission snapshot includes immediate RSSI occupancy. Receiver SQL, decoder thresholds, audio, and the operational receiver view remain unchanged.
                     view.signal = occupied;
                 }
                 view
@@ -316,7 +308,7 @@ pub(super) fn radio(
             input.raw_ptt()
                 || input.ptt()
                 || journal.busy()
-                || appearance.beeps == 0
+                || (appearance.beeps == 0 && !feedback.audition())
                 || !panel.feedback_scope(),
             request,
             receiver,
@@ -346,9 +338,7 @@ pub(super) fn radio(
         if !transmitter.engaged() || transmitter.acquiring() {
             #[cfg(feature = "cw")]
             if cw.pitch != 0 {
-                // The enclosing branch admits only released TX ownership
-                // or acquisition, which owns no TX hardware. Both may use
-                // the same checked warm receiver restoration.
+                // The enclosing branch admits only released TX ownership or acquisition, which owns no TX hardware. Both may use the same checked warm receiver restoration.
                 receiver.resume_cw(now, request);
             }
 

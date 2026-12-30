@@ -1,15 +1,6 @@
 //! Reset entry, exception routing, and debugger-visible failure records.
-//!
-//! Entry requires privileged Thread mode. Reset selects MSP, disables
-//! maskable interrupts and SysTick, relocates the vectors, and stops enabled
-//! DMA channels before copying .data and clearing .bss. Clock sources,
-//! Flash timing, watchdogs, and external devices retain their existing state.
-//!
-//! Exceptions use a separate 1024-byte stack inside the reserved stack budget.
-//! A hardware frame is copied only when it lies within the main stack range.
-//! The failure record is excluded from reset clearing. Its payload checksum
-//! is published last and validated before a boot copy is displayed.
-//! Retention through the loader is observed, not guaranteed.
+//! Entry requires privileged Thread mode. Reset selects MSP, disables maskable interrupts and SysTick, relocates the vectors, and stops enabled DMA channels before copying .data and clearing .bss. Clock sources, Flash timing, watchdogs, and external devices retain their existing state.
+//! Exceptions use a separate 1024-byte stack inside the reserved stack budget. A hardware frame is copied only when it lies within the main stack range. The failure record is excluded from reset clearing. Its payload checksum is published last and validated before a boot copy is displayed. Retention through the loader is observed, not guaranteed.
 
 use core::arch::{asm, global_asm};
 use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
@@ -40,8 +31,7 @@ struct FaultRecord {
 #[link_section = ".noinit.trakt_fault"]
 static mut TRAKT_FAULT: FaultRecord = unsafe { core::mem::zeroed() };
 
-/// Copies the previous publication before invalidating it. The caller
-/// validates the copy; reset does not treat retained RAM as initialized data.
+/// Copies the previous publication before invalidating it. The caller validates the copy; reset does not treat retained RAM as initialized data.
 pub(crate) fn take_previous_fault() -> [u32; 16] {
     let mut words = [0u32; 16];
     let source = addr_of!(TRAKT_FAULT) as *const u32;
@@ -81,8 +71,7 @@ fn publish_fault(record: FaultRecord) {
     }
 }
 
-/// Records a deliberate software stop without creating an exception frame.
-/// Used only after RF shutdown by the watchdog recovery test.
+/// Records a deliberate software stop without creating an exception frame. Used only after RF shutdown by the watchdog recovery test.
 pub(crate) fn remember_software(reason: u32) {
     publish_fault(FaultRecord {
         signature: 0,
@@ -101,21 +90,7 @@ pub(crate) fn main_stack_limit() -> u32 {
     addr_of!(__main_stack_limit) as usize as u32
 }
 
-/// Enters the common trap without returning through the current stack.
-/// Reason 0 denotes an exception. Software stops use:
-/// 0x1001 RAM, 0x1002 GPIO, 0x1003 panic, 0x1004 tick reload,
-/// 0x1005 UART divisor, 0x1006 clock change, 0x1007 interrupt admission,
-/// 0x1008 display transport initialization, 0x1009 ADC clock admission,
-/// 0x100A external-memory transport initialization.
-/// Clock decoding errors use 0x2000 plus the clock error number.
-/// RF mismatch uses 0x3000 plus the register; 0x3147 is the AF challenge.
-/// 0x6001 means a loaded snapshot failed application validation.
-/// 0x6101 marks the deliberate watchdog test; 0x6102 is a stack guard
-/// or sampled-margin violation; 0x6104 marks application-only reentry.
-/// 0x7100 is the SysTick TX backstop. TX readback failures use 0x72xx;
-/// calibration admission uses 0x73xx and forbidden TX writes use 0x74xx.
-/// Watchdog errors: 0x4001 active WWDG, 0x4002 update timeout,
-/// 0x4003 configuration mismatch, 0x4004 unsupported diagnostic HCLK.
+/// Enters the common trap without returning through the current stack. Reason 0 denotes an exception. Software stops use: 0x1001 RAM, 0x1002 GPIO, 0x1003 panic, 0x1004 tick reload, 0x1005 UART divisor, 0x1006 clock change, 0x1007 interrupt admission, 0x1008 display transport initialization, 0x1009 ADC clock admission, 0x100A external-memory transport initialization. Clock decoding errors use 0x2000 plus the clock error number. RF mismatch uses 0x3000 plus the register; 0x3147 is the AF challenge. 0x6001 means a loaded snapshot failed application validation. 0x6101 marks the deliberate watchdog test; 0x6102 is a stack guard or sampled-margin violation; 0x6104 marks application-only reentry. 0x7100 is the SysTick TX backstop. TX readback failures use 0x72xx; calibration admission uses 0x73xx and forbidden TX writes use 0x74xx. Watchdog errors: 0x4001 active WWDG, 0x4002 update timeout, 0x4003 configuration mismatch, 0x4004 unsupported diagnostic HCLK.
 pub(crate) fn stop(reason: u32) -> ! {
     unsafe {
         // BL reaches across the application image. The trap never returns.

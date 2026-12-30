@@ -1,29 +1,8 @@
 //! Saved local CW sidetone-release choices.
-//!
-//! Shape selects the falling DAC-gain profile used by full break-in.
-//! LINEAR retains equal code decrements. SOFT attenuates more strongly
-//! at the beginning; SMOOTH retains more level in its first step.
-//! Each profile reaches zero in at most four serviced one-tick steps.
-//! These are DAC-gain codes, not calibrated acoustic-amplitude curves.
-//!
-//! Release selects zero through four observed ticks at zero output gain
-//! before the sidetone oscillator frequency is cleared. The interval begins
-//! after the zero-gain write. Default LINEAR with two release ticks retains
-//! the established local audio behavior. Semi-break-in and practice do not
-//! use these choices.
-//!
-//! Shape introduces no additional wait state or new RF edge. Release is an
-//! explicit local-audio allowance: increasing it consumes receive-window
-//! time. The electronic keyer anticipates TX preparation using its existing
-//! session turnaround observation. Neither choice changes Morse element
-//! durations, PA-off order, synthesizer waits, or complete-session TOT.
-//!
-//! The five-bit word stores shape in bits 0..1 and release in bits 2..4.
-//! XOR coding makes zero select LINEAR and two release ticks. Shape three,
-//! release codes five through seven, and higher bits are rejected.
-//! Snapshot sound word six stores this word in bits 26..30; bit 31 remains
-//! reserved. Choices persist in every composition but only a CW transmitter
-//! with full break-in applies them. No hardware or live deadline is stored.
+//! Shape selects the falling DAC-gain profile used by full break-in. LINEAR retains equal code decrements. SOFT attenuates more strongly at the beginning; SMOOTH retains more level in its first step. Each profile reaches zero in at most four serviced one-tick steps. These are DAC-gain codes, not calibrated acoustic-amplitude curves.
+//! Release selects zero through four observed ticks at zero output gain before the sidetone oscillator frequency is cleared. The interval begins after the zero-gain write. Default LINEAR with two release ticks retains the established local audio behavior. Semi-break-in and practice do not use these choices.
+//! Shape introduces no additional wait state or new RF edge. Release is an explicit local-audio allowance: increasing it consumes receive-window time. The electronic keyer anticipates TX preparation using its existing session turnaround observation. Neither choice changes Morse element durations, PA-off order, synthesizer waits, or complete-session TOT.
+//! The five-bit word stores shape in bits 0..1 and release in bits 2..4. XOR coding makes zero select LINEAR and two release ticks. Shape three, release codes five through seven, and higher bits are rejected. Snapshot sound word six stores this word in bits 26..30; bit 31 remains reserved. Choices persist in every composition but only a CW transmitter with full break-in applies them. No hardware or live deadline is stored.
 
 #[derive(Clone, Copy)]
 pub(crate) struct Settings {
@@ -95,13 +74,7 @@ pub(crate) const fn shape_name(value: u32) -> &'static [u8] {
     }
 }
 
-/// Falling output code after one of four serviced steps.
-/// full is the captured DAC-gain nibble; from is the level at fade entry.
-/// LINEAR uses the captured full-level step size, retaining the ordinary
-/// behavior when a receive fade is interrupted at a partial level.
-/// Shaped profiles use rounded-up fractions of their entry level, so a
-/// nonzero input reaches zero only at their final step.
-/// No timestamp, generator command, or RF permission is changed here.
+/// Falling output code after one of four serviced steps. full is the captured DAC-gain nibble; from is the level at fade entry. LINEAR uses the captured full-level step size, retaining the ordinary behavior when a receive fade is interrupted at a partial level. Shaped profiles use rounded-up fractions of their entry level, so a nonzero input reaches zero only at their final step. No timestamp, generator command, or RF permission is changed here.
 pub(crate) const fn falling(
     full: u8,
     from: u8,

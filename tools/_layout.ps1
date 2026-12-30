@@ -37,7 +37,7 @@ function Assert-TraktSpan {
 function Get-TraktArtifactPaths {
     param(
         [ValidateSet('dev', 'release')][string]$Profile,
-        [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw', 'cw-debug')][string]$Variant = 'full'
+        [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw-id', 'cw-local', 'cw', 'cw-debug')][string]$Variant = 'full'
     )
 
     $relative = if ($Variant -ceq 'full') {

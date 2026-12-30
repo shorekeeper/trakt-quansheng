@@ -1,15 +1,7 @@
 //! SysTick backstop following the foreground TX timeout.
-//!
-//! Foreground receives one checked timeout from the saved menu selection.
-//! The backstop uses the same duration plus 1000 observed ticks. Both include
-//! setup, local permit audio, speech, and the optional Roger tail.
-//!
-//! A backstop violation enters the common trap and never resumes interrupted
-//! TX work. The guard is cleared only after RF-off readback succeeds.
-//! IWDG remains independent of SysTick and foreground service.
-//!
-//! This is not a thermal sensor or a measured RF-duration guarantee.
-//! SysTick periods lost while interrupts are masked remain unobserved.
+//! Foreground receives one checked timeout from the saved menu selection. The backstop uses the same duration plus 1000 observed ticks. Both include setup, local permit audio, speech, and the optional Roger tail.
+//! A backstop violation enters the common trap and never resumes interrupted TX work. The guard is cleared only after RF-off readback succeeds. IWDG remains independent of SysTick and foreground service.
+//! This is not a thermal sensor or a measured RF-duration guarantee. SysTick periods lost while interrupts are masked remain unobserved.
 
 use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
 
@@ -36,8 +28,7 @@ const fn deadline(now: u32, budget: u32) -> Option<u32> {
     }
 }
 
-/// Arm before any register can admit TX. The duration is fixed for the
-/// attempt; this function is not called again to refresh its deadline.
+/// Arm before any register can admit TX. The duration is fixed for the attempt; this function is not called again to refresh its deadline.
 pub(crate) fn arm(now: u32, budget: u32) {
     let deadline = match deadline(now, budget) {
         Some(deadline) => deadline,

@@ -1,123 +1,31 @@
 //! Settings record admission, serialization, and recovery selection.
-//!
-//! Each sector contains a 512-byte record followed by erased bytes. The
-//! header stores TKD1, format, payload length, and generation. Payload starts
-//! at byte 32. CRC32 at 504 covers bytes 0..503; TOK1 at 508 commits the record.
-//! Unassigned header and trailing body bytes must be FF.
-//!
-//! The writer emits format 27 with a 448-byte packed payload. The application
-//! Snapshot contains 148 words; its RAM representation is not copied directly
-//! to Flash. profile_layout maps global settings, VFOs, and channel profiles.
-//!
-//! Accepted input contracts:
-//!   Format  Payload  Profile layout and admitted signaling
-//!   1       256 B    Linear fields; unnamed twelve-byte simplex channels
-//!   2..4    384 B    Linear fields; twenty-byte named simplex channels
-//!   5       432 B    Linear fields including scan and autosave preferences
-//!   6..7    448 B    Linear fields including presentation choices
-//!   8       448 B    Packed simplex profiles; signaling words zero
-//!   9       448 B    Packed VFO routes; channel routes and signaling zero
-//!   10      448 B    Packed VFO and channel routes; signaling zero
-//!   11      448 B    TX CTCSS; RX signaling zero
-//!   12      448 B    Independent RX/TX CTCSS
-//!   13      448 B    TX CTCSS/DCS; RX CTCSS
-//!   14..15  448 B    Independent RX/TX CTCSS/DCS
-//!   16      448 B    AM selector and 108..136 MHz receive extension
-//!   17      448 B    RX coverage 50 MHz through 629999990 Hz
-//!   18      448 B    Upper RX interval; packed frequency bit 26 in bit 30
-//!   19      448 B    SlopeCast settings above the saved DW bit
-//!   20      448 B    VFO CW, CW choices, and independent Home rows
-//!   21      448 B    QSK disable and 50/100/200-tick break-in choices
-//!   22      448 B    Decoder threshold, RX gain, tone volume, Seven actions
-//!   23      448 B    VOX enable, raw amplitude threshold, and 1..10 s hold
-//!   24..25  448 B    TX compression and microphone AGC choices
-//!
-//! Format 27 admits CW speeds from 5 through 35 WPM in the existing
-//! five-bit speed field. Indices 0..30 are assigned; index 31 is reserved.
-//! Earlier record formats retain their 5..25 WPM vocabulary even with a
-//! recomputed CRC. Zero settings still select 15 WPM. Snapshot, payload,
-//! and record sizes remain unchanged; no keyer deadline is serialized.
-//!
-//! Format 26 assigns sound word six bits 26..30 to the checked local CW
-//! sidetone-tail word. Defaults are LINEAR and two release ticks. Bit 31
-//! remains reserved. Earlier formats require the entire extension zero,
-//! independently of CRC validity. No Snapshot, payload, or record grows;
-//! active fades, oscillator state, and measured turnaround are not stored.
-//!
-//! Format 25 assigns global word seven bits 29..31 to the CW break-in choice.
-//! Zero retains semi-break-in. Nonzero choices enable experimental receiver
-//! windows within a bounded CW session. Earlier formats require those bits
-//! zero even with a matching CRC. Snapshot and payload sizes stay unchanged;
-//! no active T/R state, permission, deadline, or captured register is stored.
-//!
-//! Format 24 assigns sound word six bits 24..25 to voice::Settings.
-//! Compression defaults Off and MIC AGC On. Bits 26..31 remain reserved;
-//! formats before 24 require the entire upper byte zero, independently of
-//! CRC validity. Snapshot and packed payload lengths remain unchanged.
-//! Runtime gain state, active processing ownership, and captured restoration
-//! registers are not saved.
-//!
-//! Format 23 retains HAM disable in global word 22 bit zero and assigns
-//! bits 1..21 to vox's checked twenty-one-bit choice word. Bits 22..31
-//! remain reserved. Earlier formats require every bit above HAM zero,
-//! even with a matching CRC. Old records therefore load VOX Off and its
-//! default threshold/hold without a write. Snapshot remains 148 words,
-//! the packed payload 448 bytes, and the complete record 512 bytes.
-//! Runtime observations, silence qualification, attack, hang deadlines,
-//! and transmission requests are not serialized.
-//!
-//! Format 22 retains power index in the low nibble of global word seven.
-//! Bits 4..28 contain cw_controls's checked twenty-five-bit word. Bits
-//! 29..31 remain reserved. Earlier formats require the extension zero.
-//! Default controls therefore load from old records without a write.
-//!
-//! Format 21 assigns the final bit of shared global word 23 to CW QSK
-//! disable and assigns CW hang codes 13..15 to 50, 100, and 200 ticks.
-//! Earlier contracts reserve those encodings even with a correct CRC.
-//!
-//! Format 20 assigns bit 31 of each packed VFO tuning word to CW. Channel
-//! tuning words retain their reserved bit. Shared global word 23 stores DW
-//! in bit zero and SlopeCast in 1..12. CW uses bits 13..30 in format 20;
-//! format 21 additionally assigns bit 31 to QSK disable. The upper
-//! presentation fields store three Home row choices.
-//! Earlier formats cannot acquire those meanings through a recomputed CRC.
-//! No Snapshot, journal workspace, or channel slot is enlarged.
-//!
-//! Additional field constraints apply independently of payload length:
-//! sound word 6 is zero in formats 1..2; power word 7 is zero in 1..3 and
-//! limited to Low1..Low5 in 4..6. Format 6 requires timeout word 109 zero.
-//! The application supplies 30-second TOT when the input has no assigned TOT.
-//! Unassigned preferences use checked defaults; unnamed channels receive spaces.
-//!
-//! Saved HAM is admitted by packed formats 8 and later; linear inputs
-//! enable the filter. Saved DW is admitted by formats 15 and later. Its global
-//! word 23 bit zero stores DW. Format 19 stores checked SlopeCast settings
-//! in bits 1..12. Earlier packed formats reserve those higher bits. Formats
-//! 6..14 reserve the complete DW word. Zero SlopeCast bits select disabled,
-//! lower-side, 5.0 kHz, wide TX defaults without a migration write.
-//! Runtime RX, monitor, scan position, receiver ownership, live deadlines,
-//! and pending confirmation steps are outside the persistent representation.
-//!
-//! Field restrictions are checked even when a record has a matching CRC.
-//! A recognized incomplete record is reclaimable, but cannot become the
-//! selected saved state without commit and complete validation. Unknown
-//! formats are not reclaimed. Equal generations with differing CRCs and
-//! half-range generation ambiguity are errors, not sector-order tie breakers.
+//! Each sector contains a 512-byte record followed by erased bytes. The header stores TKD1, format, payload length, and generation. Payload starts at byte 32. CRC32 at 504 covers bytes 0..503; TOK1 at 508 commits the record. Unassigned header and trailing body bytes must be FF.
+//! Format 33 assigns global word five bits 8..23 to the common station number, bits 24..25 to the transmit identification selection, and bit 26 to TID16 receive enable. Bits 27..31 remain reserved. The low byte retains squelch level 0..9 independently of identification choices.
+//! A zero extension selects an unassigned station with both identification paths disabled. The station number is not a channel attribute. Received identifiers, validity deadlines and pending packets are never serialized. Neither the logical Snapshot nor the packed journal payload grows.
+//! Format 32 admits Roger indices 15..20 and Permit indices 14..18. Format 31 admits Roger indices 11..14, Permit indices 10..13 and the S-meter display choice. Format 30 covers extended tuning without these selections. Format 29 covers the remaining current settings.
+//! The writer selects the lowest applicable contract among formats 29..33. All five use the same 448-byte packed payload and 148-word Snapshot. A sound selection occupies its existing byte without extending the journal workspace, channel representation or application baseline. Sound selection bytes and the two-bit meter field retain their positions. Historical formats reject unassigned values independently of CRC validity. profile_layout maps global settings, VFOs, and channel profiles.
+//! Format 30 assigns route-word bits 29..31 to the high three tuning-step bits for both VFOs and all populated channels. The standalone route fields in Snapshot remain unchanged. Global word 21 retains TOT in bits 0..7 and stores independent CW step choices in bits 8..12 and 13..17. Bits 18..31 are reserved. Zero CW fields select 100 Hz. Spectrum spacing uses the same checked persistent step vocabulary. Earlier formats reject every extension even with a matching CRC.
+//! Accepted input contracts: Format  Payload  Profile layout and admitted signaling 1       256 B    Linear fields; unnamed twelve-byte simplex channels 2..4    384 B    Linear fields; twenty-byte named simplex channels 5       432 B    Linear fields including scan and autosave preferences 6..7    448 B    Linear fields including presentation choices 8       448 B    Packed simplex profiles; signaling words zero 9       448 B    Packed VFO routes; channel routes and signaling zero 10      448 B    Packed VFO and channel routes; signaling zero 11      448 B    TX CTCSS; RX signaling zero 12      448 B    Independent RX/TX CTCSS 13      448 B    TX CTCSS/DCS; RX CTCSS 14..15  448 B    Independent RX/TX CTCSS/DCS 16      448 B    AM selector and 108..136 MHz receive extension 17      448 B    RX coverage 50 MHz through 629999990 Hz 18      448 B    Upper RX interval; packed frequency bit 26 in bit 30 19      448 B    SlopeCast settings above the saved DW bit 20      448 B    VFO CW, CW choices, and independent Home rows 21      448 B    QSK disable and 50/100/200-tick break-in choices 22      448 B    Decoder threshold, RX gain, tone volume, Seven actions 23      448 B    VOX enable, raw amplitude threshold, and 1..10 s hold 24..25  448 B    TX compression and microphone AGC choices
+//! Format 29 extends Roger indices to 0..10 and local permit indices to 0..9. Formats before 29 retain their own narrower sound vocabulary, independently of CRC validity. Existing indices and zero defaults keep their meanings. Snapshot, packed payload, and record sizes are unchanged.
+//! Format 28 extends Roger indices to 0..8 and local permit indices to 0..7 in their existing byte fields. Earlier formats retain Roger 0..4 and permit 0..3 even with a recomputed CRC. Off remains zero, and every existing sound index retains its meaning. Startup sound is selected by the existing boot boolean, not by another persistent field. Snapshot, packed payload, and complete record sizes remain unchanged.
+//! Format 27 admits CW speeds from 5 through 35 WPM in the existing five-bit speed field. Indices 0..30 are assigned; index 31 is reserved. Earlier record formats retain their 5..25 WPM vocabulary even with a recomputed CRC. Zero settings still select 15 WPM. Snapshot, payload, and record sizes remain unchanged; no keyer deadline is serialized.
+//! Format 26 assigns sound word six bits 26..30 to the checked local CW sidetone-tail word. Defaults are LINEAR and two release ticks. Bit 31 remains reserved. Earlier formats require the entire extension zero, independently of CRC validity. No Snapshot, payload, or record grows; active fades, oscillator state, and measured turnaround are not stored.
+//! Format 25 assigns global word seven bits 29..31 to the CW break-in choice. Zero retains semi-break-in. Nonzero choices enable experimental receiver windows within a bounded CW session. Earlier formats require those bits zero even with a matching CRC. Snapshot and payload sizes stay unchanged; no active T/R state, permission, deadline, or captured register is stored.
+//! Format 24 assigns sound word six bits 24..25 to voice::Settings. Compression defaults Off and MIC AGC On. Bits 26..31 remain reserved; formats before 24 require the entire upper byte zero, independently of CRC validity. Snapshot and packed payload lengths remain unchanged. Runtime gain state, active processing ownership, and captured restoration registers are not saved.
+//! Format 23 retains HAM disable in global word 22 bit zero and assigns bits 1..21 to vox's checked twenty-one-bit choice word. Bits 22..31 remain reserved. Earlier formats require every bit above HAM zero, even with a matching CRC. Old records therefore load VOX Off and its default threshold/hold without a write. Snapshot remains 148 words, the packed payload 448 bytes, and the complete record 512 bytes. Runtime observations, silence qualification, attack, hang deadlines, and transmission requests are not serialized.
+//! Format 22 retains power index in the low nibble of global word seven. Bits 4..28 contain cw_controls's checked twenty-five-bit word. Bits 29..31 remain reserved. Earlier formats require the extension zero. Default controls therefore load from old records without a write.
+//! Format 21 assigns the final bit of shared global word 23 to CW QSK disable and assigns CW hang codes 13..15 to 50, 100, and 200 ticks. Earlier contracts reserve those encodings even with a correct CRC.
+//! Format 20 assigns bit 31 of each packed VFO tuning word to CW. Channel tuning words retain their reserved bit. Shared global word 23 stores DW in bit zero and SlopeCast in 1..12. CW uses bits 13..30 in format 20; format 21 additionally assigns bit 31 to QSK disable. The upper presentation fields store three Home row choices. Earlier formats cannot acquire those meanings through a recomputed CRC. No Snapshot, journal workspace, or channel slot is enlarged.
+//! Additional field constraints apply independently of payload length: sound word 6 is zero in formats 1..2; power word 7 is zero in 1..3 and limited to Low1..Low5 in 4..6. Format 6 requires timeout word 109 zero. The application supplies 30-second TOT when the input has no assigned TOT. Unassigned preferences use checked defaults; unnamed channels receive spaces.
+//! Saved HAM is admitted by packed formats 8 and later; linear inputs enable the filter. Saved DW is admitted by formats 15 and later. Its global word 23 bit zero stores DW. Format 19 stores checked SlopeCast settings in bits 1..12. Earlier packed formats reserve those higher bits. Formats 6..14 reserve the complete DW word. Zero SlopeCast bits select disabled, lower-side, 5.0 kHz, wide TX defaults without a migration write. Runtime RX, monitor, scan position, receiver ownership, live deadlines, and pending confirmation steps are outside the persistent representation.
+//! Field restrictions are checked even when a record has a matching CRC. A recognized incomplete record is reclaimable, but cannot become the selected saved state without commit and complete validation. Unknown formats are not reclaimed. Equal generations with differing CRCs and half-range generation ambiguity are errors, not sector-order tie breakers.
 
 const MAGIC: u32 = 0x3144_4B54;
 pub(crate) const COMMIT: u32 = 0x314B_4F54;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Snapshot {
-    /// Words 0..111 retain the application settings representation.
-    /// Words 112 and 113 encode VFO A and B transmit routes.
-    /// Words 114..129 encode the sixteen channel routes; empty slots use zero.
-    /// Words 130..131 store VFO tone pairs, 132..147 channel tone pairs.
-    /// Each RAM word has TX in its low half and RX in its high half,
-    /// each encoded as CTCSS tenths of a hertz or tagged DCS.
-    /// Empty channels require a zero pair. Width words use bit zero for
-    /// narrow and bit one for AM. VFO words additionally use bit two for
-    /// CW; AM plus CW is invalid. Channel width words retain only bits 0..1.
+    /// Words 0..111 retain the application settings representation. Words 112 and 113 encode VFO A and B transmit routes. Words 114..129 encode the sixteen channel routes; empty slots use zero. Words 130..131 store VFO tone pairs, 132..147 channel tone pairs. Each RAM word has TX in its low half and RX in its high half, each encoded as CTCSS tenths of a hertz or tagged DCS. Empty channels require a zero pair. Width words use bit zero for narrow and bit one for AM. VFO words additionally use bit two for CW; AM plus CW is invalid. Channel width words retain only bits 0..1.
     pub(crate) words: [u32; 148],
 }
 
@@ -130,7 +38,7 @@ const fn band(value: u32) -> u32 {
 }
 
 const fn step(value: u32) -> bool {
-    matches!(value, 12_500 | 25_000 | 100_000)
+    crate::steps::valid(value)
 }
 
 const fn printable(word: u32) -> bool {
@@ -145,8 +53,7 @@ const fn printable(word: u32) -> bool {
     true
 }
 
-/// Frequency vocabulary for admitted historical record formats.
-/// The current format is handled before this helper is called.
+/// Frequency vocabulary for admitted historical record formats. The current format is handled before this helper is called.
 #[inline(never)]
 const fn historical_frequency(frequency: u32, version: u32) -> bool {
     match version {
@@ -158,17 +65,79 @@ const fn historical_frequency(frequency: u32, version: u32) -> bool {
 }
 
 impl Snapshot {
-    /// Additional historical restrictions, not complete Snapshot validation.
-    /// The record decoder calls this only after validating the current field
-    /// representation. Format 18 needs no narrower historical vocabulary.
-    ///
-    /// Older formats validate both positions of each VFO, every populated
-    /// channel, and both scan bounds. Formats before 16 additionally forbid
-    /// the AM flag. Empty-slot shape and all nonfrequency settings belong
-    /// to Snapshot::valid and cannot be admitted by this helper alone.
+    /// Only the two sound-selection bytes participate in this restriction. Boot audio, microphone processing and CW tail fields occupy other positions in the same word and cannot select a sound catalog.
+    const fn extended_cues(&self) -> bool {
+        let sound = self.words[6];
+
+        (sound & 255) >= 15 || ((sound >> 8) & 255) >= 14
+    }
+
+    /// Sound indices and the receive meter occupy existing checked fields. This predicate selects their minimum writer contract only; it does not authorize hardware playback or change the receiver settings.
+    const fn extended_audio_display(&self) -> bool {
+        let sound = self.words[6];
+        let appearance = self.words[108];
+
+        sound & 255 > 10
+            || (sound >> 8) & 255 > 9
+            || (appearance >> 6) & 3 == 3
+    }
+
+    /// The logical representation contains frequency increments in hertz. Empty slots have zero fields and do not require a step code. This predicate selects the minimum current writer contract and prevents a recalculated CRC from extending a historical record.
+    #[inline(never)]
+    const fn extended_steps(&self) -> bool {
+        let w = &self.words;
+
+        if w[109] >> 8 != 0 || w[104] > 2
+            || !crate::steps::legacy(w[10])
+            || !crate::steps::legacy(w[14])
+        {
+            return true;
+        }
+
+        let mut index = 16;
+        while index < 96 {
+            if w[index] != 0 && !crate::steps::legacy(w[index + 1]) {
+                return true;
+            }
+
+            index += 5;
+        }
+
+        false
+    }
+
+    /// Additional historical restrictions, not complete Snapshot validation. The record decoder calls this only after validating the current field representation. Format 18 needs no narrower historical vocabulary.
+    /// Older formats validate both positions of each VFO, every populated channel, and both scan bounds. Formats before 16 additionally forbid the AM flag. Empty-slot shape and all nonfrequency settings belong to Snapshot::valid and cannot be admitted by this helper alone.
     #[inline(never)]
     const fn compatible(&self, version: u32) -> bool {
         let w = &self.words;
+
+        if version < 33 && w[5] >> 8 != 0 {
+            return false;
+        }
+
+        if version < 32 && self.extended_cues() {
+            return false;
+        }
+
+        if version < 31 && self.extended_audio_display() {
+            return false;
+        }
+
+        if version < 30 && self.extended_steps() {
+            return false;
+        }
+
+        if version < 29
+            && ((w[6] & 255) > 8 || ((w[6] >> 8) & 255) > 7)
+        {
+            return false;
+        }
+        if version < 28
+            && ((w[6] & 255) > 4 || ((w[6] >> 8) & 255) > 3)
+        {
+            return false;
+        }
         if version < 27 && !crate::cw::Settings::speed25(w[111] >> 13) {
             return false;
         }
@@ -222,37 +191,32 @@ impl Snapshot {
             && historical_frequency(w[101], version)
     }
 
-    /// Format 17 has no upper RX interval. All frequency-bearing regions
-    /// are checked without constructing another Snapshot-sized object.
+    /// Format 17 has no upper RX interval. All frequency-bearing regions are checked without constructing another Snapshot-sized object.
     #[inline(never)]
     pub(crate) const fn rx17(&self) -> bool {
         self.compatible(17)
     }
 
-    /// Format 16 admits AM but retains its original RX intervals.
-    /// Check both VFO positions, populated channels, and scan bounds.
-    /// Width and signaling restrictions are checked by the other validators.
+    /// Format 16 admits AM but retains its original RX intervals. Check both VFO positions, populated channels, and scan bounds. Width and signaling restrictions are checked by the other validators.
     #[inline(never)]
     pub(crate) const fn rx16(&self) -> bool {
         self.compatible(16)
     }
 
-    /// Historical records have neither AM nor aviation RX. Check their
-    /// vocabulary separately from the current logical representation so
-    /// a recomputed CRC cannot extend an older format's field meanings.
+    /// Historical records have neither AM nor aviation RX. Check their vocabulary separately from the current logical representation so a recomputed CRC cannot extend an older format's field meanings.
     #[inline(never)]
     pub(crate) const fn legacy(&self) -> bool {
         self.compatible(15)
     }
 
-    /// Complete logical admission shared by restoration, journal writing,
-    /// and payload conversion. The borrowed Snapshot is neither copied nor
-    /// changed. Constant fixtures exercise the same field constraints.
+    /// Complete logical admission shared by restoration, journal writing, and payload conversion. The borrowed Snapshot is neither copied nor changed. Constant fixtures exercise the same field constraints.
     #[inline(never)]
     pub(crate) const fn valid(&self) -> bool {
         let w = &self.words;
         if w[0] > 1 || !matches!(w[1], 125 | 250 | 500)
-            || w[2] > 1 || w[3] > 15 || w[4] > 1 || w[5] > 9
+            || w[2] > 1 || w[3] > 15 || w[4] > 1
+            || (w[5] & 255) > 9
+            || crate::ptt_id::Settings::decode(w[5] >> 8).is_none()
             || crate::app::sound::Settings::decode(w[6]).is_none()
             || w[7] & 15 >= crate::app::tx_options::POWER_COUNT as u32
             || crate::cw_controls::Controls::decode(w[7] >> 4).is_none()
@@ -303,7 +267,10 @@ impl Snapshot {
         }
         crate::app::preferences::Preferences::read(w).is_some()
             && crate::app::appearance::Settings::decode(w[108]).is_some()
-            && w[109] < crate::app::tx_options::timeout_count()
+            && (w[109] & 255) < crate::app::tx_options::timeout_count()
+            && w[109] >> 18 == 0
+            && crate::steps::cw_decode((w[109] >> 8) & 31).is_some()
+            && crate::steps::cw_decode((w[109] >> 13) & 31).is_some()
             && crate::vox::Settings::decode(w[110] >> 1).is_some()
             && crate::slope::Settings::decode((w[111] >> 1) & 0xFFF).is_some()
             && crate::cw::Settings::decode(w[111] >> 13).is_some()
@@ -327,9 +294,7 @@ pub(crate) const fn put(bytes: &mut [u8; 512], offset: usize, value: u32) {
     }
 }
 
-/// Header and body occupy bytes 0..503. The stored CRC and independent
-/// commit word are outside that range. Borrowing the prefix creates no
-/// record-sized temporary and does not change format-specific CRC coverage.
+/// Header and body occupy bytes 0..503. The stored CRC and independent commit word are outside that range. Borrowing the prefix creates no record-sized temporary and does not change format-specific CRC coverage.
 const fn checksum(bytes: &[u8; 512]) -> u32 {
     super::calibration::crc32(bytes.split_at(504).0)
 }
@@ -362,16 +327,15 @@ pub(crate) const fn owned(bytes: &[u8; 512]) -> bool {
         && ((word(bytes, 4) == 1 && word(bytes, 8) == 256)
             || (matches!(word(bytes, 4), 2 | 3 | 4) && word(bytes, 8) == 384)
             || (word(bytes, 4) == 5 && word(bytes, 8) == 432)
-            || (matches!(word(bytes, 4), 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27) && word(bytes, 8) == 448))
+            || (matches!(word(bytes, 4), 6..=33) && word(bytes, 8) == 448))
 }
 
-/// Decodes a recognized body into the current RAM shape. Callers must
-/// validate commit, CRC, padding, and field constraints before applying it.
+/// Decodes a recognized body into the current RAM shape. Callers must validate commit, CRC, padding, and field constraints before applying it.
 #[inline(never)]
 pub(crate) const fn snapshot(bytes: &[u8; 512]) -> Snapshot {
     assert!(owned(bytes));
 
-    if matches!(word(bytes, 4), 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27) {
+    if matches!(word(bytes, 4), 8..=33) {
         let payload = bytes.split_at(32).1
             .split_at(super::profile_layout::PAYLOAD_BYTES).0;
         return match super::profile_layout::unpack(payload) {
@@ -428,9 +392,7 @@ pub(crate) const fn snapshot(bytes: &[u8; 512]) -> Snapshot {
     state
 }
 
-/// Writes format twenty-seven directly into caller-owned journal storage.
-/// The payload borrows its exact region without a second payload array.
-/// Commit remains erased until the independent commit operation.
+/// Writes the selected packed contract into caller-owned journal storage. The payload borrows its exact region without a second payload array. Commit remains erased until the independent commit operation.
 #[inline(never)]
 pub(crate) const fn encode_into(
     bytes: &mut [u8; 512],
@@ -446,7 +408,19 @@ pub(crate) const fn encode_into(
     }
 
     put(bytes, 0, MAGIC);
-    put(bytes, 4, 27);
+    let version = if state.words[5] >> 8 != 0 {
+        33
+    } else if state.extended_cues() {
+        32
+    } else if state.extended_audio_display() {
+        31
+    } else if state.extended_steps() {
+        30
+    } else {
+        29
+    };
+
+    put(bytes, 4, version);
     put(bytes, 8, super::profile_layout::PAYLOAD_BYTES as u32);
     put(bytes, 12, generation);
 
@@ -474,9 +448,7 @@ pub(crate) const fn erased(bytes: &[u8; 512]) -> bool {
     true
 }
 
-/// Validate the complete borrowed record, including format restrictions,
-/// padding, checksum, and the requested commit state. Runtime journal
-/// checkpoints share this entry; no record-sized staging copy is created.
+/// Validate the complete borrowed record, including format restrictions, padding, checksum, and the requested commit state. Runtime journal checkpoints share this entry; no record-sized staging copy is created.
 #[inline(never)]
 pub(crate) const fn valid(bytes: &[u8; 512], committed: bool) -> bool {
     if !owned(bytes)
@@ -504,8 +476,7 @@ pub(crate) const fn valid(bytes: &[u8; 512], committed: bool) -> bool {
         index += 1;
     }
 
-    // Format-specific reserved fields remain reserved even when the record CRC
-    // is recalculated. Field admission is separate from checksum integrity.
+    // Format-specific reserved fields remain reserved even when the record CRC is recalculated. Field admission is separate from checksum integrity.
     if word(bytes, 4) < 7 && word(bytes, 60) > 4 {
         return false;
     }
@@ -514,8 +485,7 @@ pub(crate) const fn valid(bytes: &[u8; 512], committed: bool) -> bool {
         return false;
     }
 
-    // Linear formats 6 and 7 reserve their HAM and DW words. Both must be zero;
-    // migration initializes the corresponding saved choices from defaults.
+    // Linear formats 6 and 7 reserve their HAM and DW words. Both must be zero; migration initializes the corresponding saved choices from defaults.
     if matches!(word(bytes, 4), 6 | 7)
         && (word(bytes, 472) != 0 || word(bytes, 476) != 0
             || word(bytes, 464) & !0x1FFFF != 0)
@@ -527,12 +497,10 @@ pub(crate) const fn valid(bytes: &[u8; 512], committed: bool) -> bool {
         return false;
     }
 
-    if matches!(word(bytes, 4), 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27) {
+    if matches!(word(bytes, 4), 8..=33) {
         let version = word(bytes, 4);
 
-        // Formats 14 and later use the complete current route/signaling
-        // vocabulary. Earlier formats inspect each profile once for all
-        // additional restrictions before current Snapshot admission.
+        // Formats 14 and later use the complete current route/signaling vocabulary. Earlier formats inspect each profile once for all additional restrictions before current Snapshot admission.
         if version < 14 {
             let mut index = 0;
             while index < 18 {
@@ -664,9 +632,7 @@ const fn fixture() -> Snapshot {
     state
 }
 
-/// Check a field at its first admitted packed format and at the preceding
-/// format. Both records have a correct CRC and commit. Only the field
-/// vocabulary changes; checksum validity cannot grant a reserved meaning.
+/// Check a field at its first admitted packed format and at the preceding format. Both records have a correct CRC and commit. Only the field vocabulary changes; checksum validity cannot grant a reserved meaning.
 const fn check_profile_boundary(version: u32, offset: usize, value: u32) {
     let mut bytes = encode(fixture(), 700);
     put(&mut bytes, 4, version);
@@ -682,11 +648,236 @@ const fn check_profile_boundary(version: u32, offset: usize, value: u32) {
     assert!(!valid(&bytes, true));
 }
 
-// The default speed index is 10. Index 30 selects 35 WPM; XOR coding
-// changes only the speed field in shared global word 23 at byte 124.
+// The default speed index is 10. Index 30 selects 35 WPM; XOR coding changes only the speed field in shared global word 23 at byte 124.
 const _: () = check_profile_boundary(
     27, 124, (30u32 ^ 10) << 16,
 );
+const _: () = check_profile_boundary(
+    28, 56, 5,
+);
+const _: () = check_profile_boundary(
+    28, 56, 4 << 8,
+);
+const _: () = check_profile_boundary(
+    29, 56, 9,
+);
+const _: () = check_profile_boundary(
+    29, 56, 8 << 8,
+);
+
+const _: () = check_profile_boundary(
+    31, 56, 11,
+);
+
+const _: () = check_profile_boundary(
+    31, 56, 10 << 8,
+);
+
+const _: () = check_profile_boundary(
+    32, 56, 15,
+);
+
+const _: () = check_profile_boundary(
+    32, 56, 14 << 8,
+);
+
+// Global word five occupies record bytes 52..55.
+const _: () = check_profile_boundary(
+    33, 52, 3 | (1234 << 8),
+);
+
+const _: () = check_profile_boundary(
+    33, 52, 3 | (1 << 26),
+);
+
+const _: () = {
+    let mut settings = crate::ptt_id::Settings::new();
+    settings.set_number(65535);
+    assert!(settings.set_transmit(crate::ptt_id::TID));
+    settings.receive = true;
+
+    let mut state = fixture();
+    state.words[5] = 9 | (settings.word() << 8);
+    state.words[6] = 20 | (18 << 8);
+    state.words[10] = 6_250;
+    state.words[14] = 500_000;
+
+    let mut appearance = crate::app::appearance::Settings::new();
+    appearance.meter = 3;
+    state.words[108] = appearance.word();
+
+    assert!(state.valid());
+
+    let mut bytes = encode(state, 1800);
+    assert!(word(&bytes, 4) == 33);
+    assert!(word(&bytes, 8) == 448);
+    assert!(valid(&bytes, false));
+
+    put(&mut bytes, 508, COMMIT);
+    assert!(valid(&bytes, true));
+
+    let loaded = snapshot(&bytes);
+
+    let mut index = 0;
+    while index < state.words.len() {
+        assert!(loaded.words[index] == state.words[index]);
+        index += 1;
+    }
+
+    let restored = match crate::ptt_id::Settings::decode(
+        loaded.words[5] >> 8,
+    ) {
+        Some(value) => value,
+        None => panic!("station identification rejected"),
+    };
+
+    assert!(restored.number == 65535);
+    assert!(restored.transmit == crate::ptt_id::TID);
+    assert!(restored.receive);
+    assert!(loaded.words[5] & 255 == 9);
+
+    put(&mut bytes, 4, 32);
+    let crc = checksum(&bytes);
+    put(&mut bytes, 504, crc);
+    assert!(!valid(&bytes, true));
+
+    let mut invalid = state;
+
+    invalid.words[5] = 10 | (settings.word() << 8);
+    assert!(!invalid.valid());
+
+    invalid.words[5] = 3 | (1 << 27);
+    assert!(!invalid.valid());
+
+    invalid.words[5] = 3 | (3 << 24);
+    assert!(!invalid.valid());
+
+    invalid.words[5] = 3 | (1 << 24);
+    assert!(!invalid.valid());
+
+    invalid.words[5] = 3 | (2 << 24);
+    assert!(!invalid.valid());
+
+    let mut compatible = fixture();
+    compatible.words[6] = 20 | (18 << 8);
+
+    let ordinary = encode(compatible, 1801);
+    assert!(word(&ordinary, 4) == 32);
+};
+
+const _: () = {
+    let mut state = fixture();
+
+    // The highest assigned pair must coexist with extended tuning, S-meter presentation and independent microphone selections.
+    state.words[6] = 20 | (18 << 8) | (3 << 24);
+    state.words[10] = 6_250;
+    state.words[14] = 500_000;
+
+    let mut appearance = crate::app::appearance::Settings::new();
+    appearance.meter = 3;
+    state.words[108] = appearance.word();
+
+    assert!(state.valid());
+    assert!(state.extended_cues());
+
+    let mut bytes = encode(state, 1700);
+
+    assert!(word(&bytes, 4) == 32);
+    assert!(word(&bytes, 8) == 448);
+    assert!(valid(&bytes, false));
+
+    put(&mut bytes, 508, COMMIT);
+    assert!(valid(&bytes, true));
+
+    let restored = snapshot(&bytes);
+    let mut index = 0;
+
+    while index < state.words.len() {
+        assert!(restored.words[index] == state.words[index]);
+        index += 1;
+    }
+
+    let sounds = match crate::app::sound::Settings::decode(
+        restored.words[6],
+    ) {
+        Some(value) => value,
+        None => panic!("extended sound selections rejected"),
+    };
+
+    assert!(sounds.roger == 20);
+    assert!(sounds.permit == 18);
+
+    // A matching CRC does not extend the format-31 sound fields.
+    put(&mut bytes, 4, 31);
+    let crc = checksum(&bytes);
+    put(&mut bytes, 504, crc);
+
+    assert!(!valid(&bytes, true));
+
+    let mut compatible = fixture();
+    compatible.words[6] = 14 | (13 << 8);
+
+    assert!(compatible.valid());
+    assert!(!compatible.extended_cues());
+
+    let encoded = encode(compatible, 1701);
+    assert!(word(&encoded, 4) == 31);
+};
+
+// Appearance is global packed word twenty at record byte 112.
+const _: () = check_profile_boundary(
+    31, 112, 3 << 6,
+);
+
+const _: () = {
+    let mut state = fixture();
+
+    let mut appearance = crate::app::appearance::Settings::new();
+    appearance.meter = 3;
+
+    state.words[108] = appearance.word();
+    state.words[6] = 14 | (13 << 8);
+    state.words[10] = 6_250;
+    state.words[14] = 500_000;
+
+    assert!(state.valid());
+    assert!(state.extended_steps());
+    assert!(state.extended_audio_display());
+
+    let mut bytes = encode(state, 1600);
+
+    assert!(word(&bytes, 4) == 31);
+    assert!(word(&bytes, 8) == 448);
+    assert!(valid(&bytes, false));
+
+    put(&mut bytes, 508, COMMIT);
+    assert!(valid(&bytes, true));
+
+    let restored = snapshot(&bytes);
+
+    let mut index = 0;
+    while index < state.words.len() {
+        assert!(restored.words[index] == state.words[index]);
+        index += 1;
+    }
+
+    // A valid checksum cannot give format 30 a new sound vocabulary.
+    put(&mut bytes, 4, 30);
+    let crc = checksum(&bytes);
+    put(&mut bytes, 504, crc);
+    assert!(!valid(&bytes, true));
+
+    let mut before = fixture();
+    before.words[6] = 10 | (9 << 8);
+    assert!(!before.extended_audio_display());
+
+    let ordinary = encode(before, 1601);
+    assert!(word(&ordinary, 4) == 29);
+
+    before.words[10] = 6_250;
+    let extended = encode(before, 1602);
+    assert!(word(&extended, 4) == 30);
+};
 const _: () = check_profile_boundary(
     26, 56, 1 << 26,
 );
@@ -724,8 +915,7 @@ const _: () = check_profile_boundary(
     14, 32 + super::profile_layout::CHANNEL_START + 8, 0xC015,
 );
 
-/// Compiler fixtures exercise format-specific field admission and complete
-/// record validation, including required zeroes in reserved positions.
+/// Compiler fixtures exercise format-specific field admission and complete record validation, including required zeroes in reserved positions.
 const _: () = {
     use crate::profile::Tx;
 
@@ -1074,7 +1264,7 @@ const _: () = {
     assert!(valid(&bytes, false));
     put(&mut bytes, 508, COMMIT);
     assert!(valid(&bytes, true));
-    assert!(word(&bytes, 4) == 27 && word(&bytes, 8) == 448);
+    assert!(word(&bytes, 4) == 29 && word(&bytes, 8) == 448);
 
     let loaded = snapshot(&bytes);
     let mut index = 0;
@@ -1207,6 +1397,79 @@ const _: () = {
     assert!(snapshot(&old).words[7] >> 4 == 0);
 };
 
+const _: () = {
+    let mut state = fixture();
+    state.words[10] = 6_250;
+    state.words[14] = 10;
+    state.words[17] = 500_000;
+    state.words[22] = crate::steps::THIRD;
+    state.words[109] = 5
+        | (crate::steps::cw_encode(9) << 8)
+        | (crate::steps::cw_encode(23) << 13);
+
+    state.words[112] = match crate::profile::Tx::Minus(600_000).word() {
+        Ok(word) => word,
+        Err(_) => panic!("route fixture rejected"),
+    };
+
+    assert!(state.valid());
+    assert!(state.extended_steps());
+
+    let mut bytes = encode(state, 1500);
+    assert!(word(&bytes, 4) == 30);
+    assert!(word(&bytes, 8) == 448);
+    assert!(valid(&bytes, false));
+
+    put(&mut bytes, 508, COMMIT);
+    assert!(valid(&bytes, true));
+
+    let restored = snapshot(&bytes);
+    let mut index = 0;
+
+    while index < state.words.len() {
+        assert!(restored.words[index] == state.words[index]);
+        index += 1;
+    }
+
+    put(&mut bytes, 4, 29);
+    let crc = checksum(&bytes);
+    put(&mut bytes, 504, crc);
+    assert!(!valid(&bytes, true));
+
+    let mut bad = fixture();
+    bad.words[109] |= 1 << 18;
+    assert!(!bad.valid());
+
+    bad = fixture();
+    bad.words[109] |= 31 << 8;
+    assert!(!bad.valid());
+
+    bad = fixture();
+    bad.words[109] |= 31 << 13;
+    assert!(!bad.valid());
+
+    let mut ordinary = fixture();
+    ordinary.words[10] = 25_000;
+    assert!(!ordinary.extended_steps());
+    let standard = encode(ordinary, 1501);
+    assert!(word(&standard, 4) == 29);
+
+    let mut choice = 0;
+    while choice < crate::steps::COUNT {
+        let mut selected = fixture();
+        selected.words[10] = crate::steps::at(choice);
+        selected.words[17] = crate::steps::at(choice);
+
+        let encoded = encode(selected, choice);
+        let decoded = snapshot(&encoded);
+
+        assert!(decoded.words[10] == selected.words[10]);
+        assert!(decoded.words[17] == selected.words[17]);
+
+        choice += 1;
+    }
+};
+
 const fn historical_fixture(
     state: Snapshot,
     version: u32,
@@ -1250,9 +1513,7 @@ const fn historical_fixture(
     bytes
 }
 
-/// Construct the format-1 header and its 256-byte linear payload explicitly:
-/// sixteen global words followed by sixteen unnamed twelve-byte channels.
-/// The CRC and commit occupy their fixed record locations.
+/// Construct the format-1 header and its 256-byte linear payload explicitly: sixteen global words followed by sixteen unnamed twelve-byte channels. The CRC and commit occupy their fixed record locations.
 const fn legacy_fixture(generation: u32) -> [u8; 512] {
     let state = fixture();
     let mut bytes = [255u8; 512];
@@ -1283,8 +1544,7 @@ const fn legacy_fixture(generation: u32) -> [u8; 512] {
     bytes
 }
 
-// The same record checks run with and without the Spectrum implementation.
-// A missing runtime module must not change the persistent field vocabulary.
+// The same record checks run with and without the Spectrum implementation. A missing runtime module must not change the persistent field vocabulary.
 const _: () = {
     let mut state = fixture();
     let mut preferences = crate::app::preferences::Preferences::new();
@@ -1297,7 +1557,7 @@ const _: () = {
     let mut saved = encode(state, 123);
     put(&mut saved, 508, COMMIT);
     assert!(valid(&saved, true));
-    assert!(word(&saved, 4) == 27 && word(&saved, 8) == 448);
+    assert!(word(&saved, 4) == 29 && word(&saved, 8) == 448);
 
     let loaded = snapshot(&saved);
     let mut index = 0;
@@ -1324,8 +1584,7 @@ const _: () = {
     }
 };
 
-// Payload conversion is exercised against the current RAM field rules
-// and the complete committed journal record.
+// Payload conversion is exercised against the current RAM field rules and the complete committed journal record.
 const _: () = {
     use super::profile_layout::{
         pack, unpack, CHANNEL_BYTES, CHANNEL_START, PAYLOAD_BYTES, VFO_START,
@@ -1384,7 +1643,7 @@ const _: () = {
     // The journal wraps the packed payload with its independent commit.
     let mut record = encode(restored, 123);
     put(&mut record, 508, COMMIT);
-    assert!(word(&record, 4) == 27);
+    assert!(word(&record, 4) == 29);
     assert!(word(&record, 8) == 448);
     assert!(valid(&record, true));
 
@@ -1423,8 +1682,7 @@ const _: () = {
     bad[CHANNEL_START + 8] = 1;
     assert!(unpack(&bad).is_none());
 
-    // Packed channel conversion preserves each checked route value, including
-    // split and RX-only, without reducing it to a receive-only tuning tuple.
+    // Packed channel conversion preserves each checked route value, including split and RX-only, without reducing it to a receive-only tuning tuple.
     let routes = [
         Tx::Plus(600_000),
         Tx::Minus(600_000),
@@ -1490,8 +1748,7 @@ const _: () = {
 };
 
 const _: () = {
-    // Every admitted old format migrates with HAM enabled. Migration is
-    // representational only: the original record stays unchanged.
+    // Every admitted old format migrates with HAM enabled. Migration is representational only: the original record stays unchanged.
     let mut source = fixture();
     source.words[6] = 0x010304;
     source.words[7] = 4;
@@ -1517,7 +1774,7 @@ const _: () = {
         assert!(!valid(&current, true));
         put(&mut current, 508, COMMIT);
         assert!(valid(&current, true));
-        assert!(Meta::inspect(&current).version == 27);
+        assert!(Meta::inspect(&current).version == 29);
 
         let restored = snapshot(&current);
         let mut index = 0;
@@ -1545,8 +1802,7 @@ const _: () = {
     assert!(snapshot(&saved).words[110] == 1);
     assert!(snapshot(&old).words[110] == 0);
 
-    // HAM disable is global word 22 at payload byte 88, not the old
-    // linear Snapshot offset. It remains inside the payload CRC.
+    // HAM disable is global word 22 at payload byte 88, not the old linear Snapshot offset. It remains inside the payload CRC.
     assert!(word(&saved, 32 + 88) == 1);
 
     let mut enabled = snapshot(&saved);
@@ -1561,16 +1817,14 @@ const _: () = {
     invalid.words[110] |= 1 << 22;
     assert!(!invalid.valid());
 
-    // Global word 22 assigns HAM bit zero and VOX bits 1..21.
-    // A recomputed CRC cannot admit reserved bits 22..31.
+    // Global word 22 assigns HAM bit zero and VOX bits 1..21. A recomputed CRC cannot admit reserved bits 22..31.
     let mut bad = saved;
     put(&mut bad, 32 + 88, disabled.words[110] | (1 << 22));
     let crc = checksum(&bad);
     put(&mut bad, 504, crc);
     assert!(!valid(&bad, true));
 
-    // The linear-format validator rejects nonzero reserved global words even
-    // when the CRC matches the modified body.
+    // The linear-format validator rejects nonzero reserved global words even when the CRC matches the modified body.
     version = 6;
     while version <= 7 {
         bad = historical_fixture(fixture(), version, 50);
@@ -1581,8 +1835,7 @@ const _: () = {
         version += 1;
     }
 
-    // Current records accept the checked channel route. Relabeling the payload
-    // as format 9 must fail because that contract requires simplex channels.
+    // Current records accept the checked channel route. Relabeling the payload as format 9 must fail because that contract requires simplex channels.
     bad = saved;
     put(
         &mut bad,
@@ -1644,7 +1897,7 @@ const _: () = {
         assert!(direct[index] == returned[index]);
         index += 1;
     }
-    assert!(word(&direct, 4) == 27);
+    assert!(word(&direct, 4) == 29);
     assert!(word(&direct, 8) == 448);
     assert!(valid(&direct, false));
     assert!(!valid(&direct, true));
@@ -1670,7 +1923,7 @@ const _: () = {
     assert!(matches!(choose(previous, Meta::inspect(&next)), Ok(Some(0))));
     put(&mut next, 508, COMMIT);
     assert!(valid(&next, true));
-    assert!(Meta::inspect(&next).version == 27);
+    assert!(Meta::inspect(&next).version == 29);
     assert!(matches!(choose(previous, Meta::inspect(&next)), Ok(Some(1))));
 
     let roundtrip = snapshot(&next);
@@ -1704,7 +1957,10 @@ const _: () = {
     assert!(snapshot(&audio_record).words[6] == 0x010304);
 
     let mut invalid_audio = audio_state;
-    invalid_audio.words[6] = 5;
+    invalid_audio.words[6] = crate::app::sound::ROGER_COUNT;
+    assert!(!invalid_audio.valid());
+
+    invalid_audio.words[6] = crate::app::sound::PERMIT_COUNT << 8;
     assert!(!invalid_audio.valid());
 
     put(&mut audio_record, 4, 2);
@@ -1770,7 +2026,7 @@ const _: () = {
     put(&mut options_record, 508, COMMIT);
 
     assert!(valid(&options_record, true));
-    assert!(Meta::inspect(&options_record).version == 27);
+    assert!(Meta::inspect(&options_record).version == 29);
     assert!(snapshot(&options_record).words[7] == 13);
     assert!(snapshot(&options_record).words[109] == 5);
 
@@ -1789,7 +2045,7 @@ const _: () = {
     assert!(!options.valid());
 
     let mut unknown = legacy;
-    put(&mut unknown, 4, 28);
+    put(&mut unknown, 4, 34);
     assert!(!owned(&unknown));
     assert!(!Meta::inspect(&unknown).reclaimable());
     assert!(!valid(&unknown, true));
@@ -1886,8 +2142,7 @@ const fn check_saved_dual_watch() {
         let loaded = snapshot(&bytes);
         assert!(loaded.words[111] == 0);
 
-        // Assigned fields cannot be introduced into a stricter format
-        // merely by recalculating its CRC.
+        // Assigned fields cannot be introduced into a stricter format merely by recalculating its CRC.
         if version >= 6 {
             let selection_at = if version <= 7 { 476 } else { 124 };
             put(&mut bytes, selection_at, 1);
@@ -1917,7 +2172,7 @@ const fn check_saved_dual_watch() {
 
     put(&mut on, 508, COMMIT);
     assert!(valid(&on, true));
-    assert!(word(&on, 4) == 27);
+    assert!(word(&on, 4) == 29);
     assert!(word(&on, 8) == 448);
     assert!(word(&on, 124) == 1);
     assert!(matches!(choose(previous, Meta::inspect(&on)), Ok(Some(1))));
@@ -1960,7 +2215,7 @@ const _: () = {
         assert!(state.valid());
 
         let mut bytes = encode(state, 1300 + selection);
-        assert!(word(&bytes, 4) == 27 && word(&bytes, 8) == 448);
+        assert!(word(&bytes, 4) == 29 && word(&bytes, 8) == 448);
         put(&mut bytes, 508, COMMIT);
         assert!(valid(&bytes, true));
         let loaded = snapshot(&bytes);
@@ -1991,7 +2246,7 @@ const _: () = {
     assert!(state.valid());
 
     let mut bytes = encode(state, 1201);
-    assert!(word(&bytes, 4) == 27 && word(&bytes, 8) == 448);
+    assert!(word(&bytes, 4) == 29 && word(&bytes, 8) == 448);
     assert!(valid(&bytes, false));
     put(&mut bytes, 508, COMMIT);
     assert!(valid(&bytes, true));
@@ -2108,7 +2363,7 @@ const _: () = {
     assert!(valid(&saved, false));
     put(&mut saved, 508, COMMIT);
     assert!(valid(&saved, true));
-    assert!(word(&saved, 4) == 27);
+    assert!(word(&saved, 4) == 29);
 
     let restored = snapshot(&saved);
     let mut index = 0;

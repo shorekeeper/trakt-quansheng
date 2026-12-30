@@ -1,62 +1,13 @@
 //! CW settings, contact filtering, and bounded electronic-key timing.
-//!
-//! Modes zero and one select a straight key on the first or second contact.
-//! Local contacts are PTT and Side1; USB contacts are tip/D+ and ring/D-.
-//! Modes two and three select Iambic A or B. The first contact is the
-//! default dot paddle; reverse exchanges dot and dash. Straight modes
-//! ignore reverse and the unselected contact.
-//!
-//! Input zero selects Local, one USB Test, and two USB Key. USB Test exposes
-//! contacts but must not request transmission. USB Key uses the same keyer
-//! as Local, including independent squeeze detection and A/B memory rules.
-//! Panel saves the checked settings word. Loading choices never restores
-//! contact qualification, keyer memory, a pending element, or a live session.
-//! Changing the input choice requires a new complete release interval.
-//!
-//! The nineteen-bit word stores mode in 0..1, reverse in 2, WPM minus five
-//! in 3..7, pitch steps above 400 Hz in 8..10, hang selection in 11..14,
-//! gated audio in 15, input in 16..17, and QSK disable in 18. XOR with
-//! the default field image makes zero the canonical default. Unknown
-//! fields and values are rejected in every firmware composition.
-//! Speed indices 0..30 select 5..35 WPM; index 31 remains reserved.
-//! The default speed is 15 WPM. Keyer and both decoders use the same
-//! checked selection and rounded dot duration. Record admission separately
-//! restricts speed fields in formats which assign only 5..25 WPM.
-//! QSK On uses delayed receive restoration between keying sessions;
-//! QSK Off selects local practice. This is not full per-element break-in.
-//!
-//! Automatic dots last round(1200 / WPM) observed milliseconds. Dashes
-//! last three units; the gap after an automatic element lasts one unit.
-//! Held opposite paddles alternate elements. Brief opposite-paddle input
-//! during an element is retained through its following gap.
-//!
-//! Releasing a squeeze in A finishes the current element without another.
-//! B additionally retains one opposite element. A squeeze release during
-//! the following element gap uses the same rule. Memory belongs only to
-//! this keyer instance and is discarded by construction or cancellation.
-//!
-//! A late poll makes at most one timed phase transition. The next phase starts
-//! at observation time, so a delayed foreground pass cannot compress a missing
-//! gap into rapid RF transitions. A pending electronic mark requests TX but
-//! starts its complete dot/dash duration only after the RF owner is ready.
-//! Opposite-paddle and squeeze memory continue during that pending interval.
-//! Straight keying remains live and is not prolonged by a later T/R return.
-//! These are observed ticks, not measurements of the transmitted envelope.
-//!
-//! Contact assertion requires five observed milliseconds with a stable
-//! candidate. Release is immediate at the next sample. A service gap
-//! above twenty milliseconds clears the contact instead of retaining a
-//! stale asserted key. Side1 sampling freshness is checked by its caller.
-//!
-//! RX frequency is nominal minus pitch. Both frequencies must belong to
-//! the same admitted contiguous receive interval. Pitch is an integer
-//! 400..1000 Hz in 100 Hz steps; the saved tuning profile is not changed.
-//! gated selects optional RSSI-qualified speaker audio. Open audio remains
-//! the default; decoding has its own envelope observations in either mode.
-//!
-//! These values and state machines perform no device access, allocate no
-//! static buffer, and cannot authorize transmission. The RF owner retains
-//! calibration, channel admission, cancellation, and complete-session TOT.
+//! Modes zero and one select a straight key on the first or second contact. Local contacts are PTT and Side1; USB contacts are tip/D+ and ring/D-. Modes two and three select Iambic A or B. The first contact is the default dot paddle; reverse exchanges dot and dash. Straight modes ignore reverse and the unselected contact.
+//! Input zero selects Local, one USB Test, and two USB Key. USB Test exposes contacts but must not request transmission. USB Key uses the same keyer as Local, including independent squeeze detection and A/B memory rules. Panel saves the checked settings word. Loading choices never restores contact qualification, keyer memory, a pending element, or a live session. Changing the input choice requires a new complete release interval.
+//! The nineteen-bit word stores mode in 0..1, reverse in 2, WPM minus five in 3..7, pitch steps above 400 Hz in 8..10, hang selection in 11..14, gated audio in 15, input in 16..17, and QSK disable in 18. XOR with the default field image makes zero the canonical default. Unknown fields and values are rejected in every firmware composition. Speed indices 0..30 select 5..35 WPM; index 31 remains reserved. The default speed is 15 WPM. Keyer and both decoders use the same checked selection and rounded dot duration. Record admission separately restricts speed fields in formats which assign only 5..25 WPM. QSK On uses delayed receive restoration between keying sessions; QSK Off selects local practice. This is not full per-element break-in.
+//! Automatic dots last round(1200 / WPM) observed milliseconds. Dashes last three units; the gap after an automatic element lasts one unit. Held opposite paddles alternate elements. Brief opposite-paddle input during an element is retained through its following gap.
+//! Releasing a squeeze in A finishes the current element without another. B additionally retains one opposite element. A squeeze release during the following element gap uses the same rule. Memory belongs only to this keyer instance and is discarded by construction or cancellation.
+//! A late poll makes at most one timed phase transition. The next phase starts at observation time, so a delayed foreground pass cannot compress a missing gap into rapid RF transitions. A pending electronic mark requests TX but starts its complete dot/dash duration only after the RF owner is ready. Opposite-paddle and squeeze memory continue during that pending interval. Straight keying remains live and is not prolonged by a later T/R return. These are observed ticks, not measurements of the transmitted envelope.
+//! Contact assertion requires five observed milliseconds with a stable candidate. Release is immediate at the next sample. A service gap above twenty milliseconds clears the contact instead of retaining a stale asserted key. Side1 sampling freshness is checked by its caller.
+//! RX frequency is nominal minus pitch. Both frequencies must belong to the same admitted contiguous receive interval. Pitch is an integer 400..1000 Hz in 100 Hz steps; the saved tuning profile is not changed. gated selects optional RSSI-qualified speaker audio. Open audio remains the default; decoding has its own envelope observations in either mode.
+//! These values and state machines perform no device access, allocate no static buffer, and cannot authorize transmission. The RF owner retains calibration, channel admission, cancellation, and complete-session TOT.
 
 use crate::app::time::reached;
 
@@ -89,9 +40,7 @@ impl Settings {
                     && self.hang % 100 == 0))
     }
 
-    /// Hang selections retain codes 0..12 for 300..1500 ticks.
-    /// Codes 13..15 select 50, 100, and 200 ticks. A shorter selected
-    /// delay does not eliminate receiver settling or TX preparation.
+    /// Hang selections retain codes 0..12 for 300..1500 ticks. Codes 13..15 select 50, 100, and 200 ticks. A shorter selected delay does not eliminate receiver settling or TX preparation.
     pub(crate) const fn hang_at(index: u32) -> u16 {
         assert!(index < 16);
         match index {
@@ -114,9 +63,7 @@ impl Settings {
         }
     }
 
-    /// Eight absolute menu fields: key, reversal, WPM, pitch, hang,
-    /// RX speaker gate, contact source, and QSK/RF selection.
-    /// QSK Off means local practice; it never admits a radiated session.
+    /// Eight absolute menu fields: key, reversal, WPM, pitch, hang, RX speaker gate, contact source, and QSK/RF selection. QSK Off means local practice; it never admits a radiated session.
     pub(crate) const fn configure(&mut self, field: usize, value: u32) -> bool {
         match field {
             0 if value < 4 => self.mode = value as u8,
@@ -132,8 +79,7 @@ impl Settings {
         true
     }
 
-    /// Relative steps use the same checked vocabulary as the native menu.
-    /// This helper changes choices only; the caller discards live state.
+    /// Relative steps use the same checked vocabulary as the native menu. This helper changes choices only; the caller discards live state.
     pub(crate) const fn change(&mut self, field: usize, increase: bool) {
         assert!(self.valid() && field < 8);
         let (current, count) = match field {
@@ -154,9 +100,7 @@ impl Settings {
         assert!(self.configure(field, next));
     }
 
-    /// Nineteen checked bits. Bits 0..17 retain the field layout with
-    /// default XOR coding. Bit 18 stores QSK disable, so zero still means
-    /// the complete default selection with RF enabled.
+    /// Nineteen checked bits. Bits 0..17 retain the field layout with default XOR coding. Bit 18 stores QSK disable, so zero still means the complete default selection with RF enabled.
     #[inline(never)]
     pub(crate) const fn word(self) -> u32 {
         assert!(self.valid());
@@ -190,16 +134,12 @@ impl Settings {
         if value.valid() { Some(value) } else { None }
     }
 
-    /// Speed-field restriction for records assigning 5..25 WPM.
-    /// Complete word validation belongs to decode; this helper checks only
-    /// the XOR-coded speed field without decoding another settings object.
+    /// Speed-field restriction for records assigning 5..25 WPM. Complete word validation belongs to decode; this helper checks only the XOR-coded speed field without decoding another settings object.
     pub(crate) const fn speed25(word: u32) -> bool {
         (((word >> 3) & 31) ^ 10) <= 20
     }
 
-    /// Historical settings assign eighteen bits and only hang codes 0..12.
-    /// A recomputed record CRC cannot assign practice or shorter break-in
-    /// delays to a format that did not define them.
+    /// Historical settings assign eighteen bits and only hang codes 0..12. A recomputed record CRC cannot assign practice or shorter break-in delays to a format that did not define them.
     pub(crate) const fn legacy(word: u32) -> bool {
         let fields = word ^ (2 | (10 << 3) | (3 << 8) | (4 << 11));
         word & !0x3FFFF == 0
@@ -233,9 +173,7 @@ impl Settings {
         }
     }
 
-    /// Bit zero denotes dot and bit one dash. Arguments are contacts of
-    /// the selected source. Straight modes ignore reversal and contact two
-    /// or one respectively. Test and practice admission belong to owners.
+    /// Bit zero denotes dot and bit one dash. Arguments are contacts of the selected source. Straight modes ignore reversal and contact two or one respectively. Test and practice admission belong to owners.
     pub(crate) const fn contacts(self, first: bool, second: bool) -> u8 {
         match self.mode {
             0 => first as u8,
@@ -353,14 +291,9 @@ impl Keyer {
         !matches!(self.phase, Phase::Idle) || self.memory != 0
     }
 
-    /// Request TX preparation before a scheduled electronic gap expires.
-    /// This does not start an element or consume paddle memory. Only an
-    /// already observed held contact or retained element can request early
-    /// preparation. An unexpected later closure cannot be predicted.
-    ///
-    /// advance is the RF owner's observed turnaround allowance in ticks.
-    /// Preparation can reduce the available receive window but cannot
-    /// shorten the keyer's complete inter-element gap.
+    /// Request TX preparation before a scheduled electronic gap expires. This does not start an element or consume paddle memory. Only an already observed held contact or retained element can request early preparation. An unexpected later closure cannot be predicted.
+    /// advance is the RF owner's observed turnaround allowance in ticks. Preparation can reduce the available receive window but cannot shorten the keyer's complete inter-element gap.
+    #[cfg(any(feature = "cw", test))]
     pub(crate) const fn prepare_tx(
         &self, now: u32, keys: u8, advance: u32,
     ) -> bool {
@@ -380,17 +313,14 @@ impl Keyer {
         (1200 + settings.wpm as u32 / 2) / settings.wpm as u32
     }
 
-    /// Ordinary prepared-TX timing. The readiness-aware entry below is used
-    /// when a receive window can postpone the start of an electronic mark.
+    /// Ordinary prepared-TX timing. The readiness-aware entry below is used when a receive window can postpone the start of an electronic mark.
     pub(crate) const fn poll(
         &mut self, now: u32, keys: u8, settings: Settings,
     ) -> bool {
         self.poll_ready(now, keys, settings, true)
     }
 
-    /// True requests a mark, including a pending mark which needs TX restored.
-    /// mark_ready starts an electronic element's duration, not its permission.
-    /// RF admission and the original complete-session cutoff remain external.
+    /// True requests a mark, including a pending mark which needs TX restored. mark_ready starts an electronic element's duration, not its permission. RF admission and the original complete-session cutoff remain external.
     pub(crate) const fn poll_ready(
         &mut self,
         now: u32,
@@ -524,8 +454,7 @@ const _: () = {
     assert!(Settings::decode(1 << 19).is_none());
     assert!(Settings::legacy(Settings::new().word()));
 
-    // These fixtures also type-check the concrete timing vocabulary when
-    // a composition retains settings but has no reachable CW RF owner.
+    // These fixtures also type-check the concrete timing vocabulary when a composition retains settings but has no reachable CW RF owner.
     let mut configured = Settings::new();
     assert!(configured.configure(2, 30));
     assert!(configured.wpm == 35);
@@ -758,8 +687,7 @@ mod tests {
         assert!(!value.configure(2, 31));
         assert_eq!(value.word(), before);
 
-        // Index 31 would mean 36 WPM and remains invalid even when all
-        // other fields contain their canonical default representations.
+        // Index 31 would mean 36 WPM and remains invalid even when all other fields contain their canonical default representations.
         let reserved = ((31u32 ^ 10) << 3) | (before & !(31 << 3));
         assert!(Settings::decode(reserved).is_none());
     }

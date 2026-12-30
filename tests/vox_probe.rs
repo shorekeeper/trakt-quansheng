@@ -1,10 +1,7 @@
 #![deny(warnings)]
 
 //! Host execution of the production VOX software state machine.
-//!
-//! The production wrapping-clock helper is compiled directly. RF register
-//! code is absent. Tests supply synthetic qualified amplitude observations;
-//! they do not establish a hardware microphone source or VOX sensitivity.
+//! The production wrapping-clock helper is compiled directly. RF register code is absent. Tests supply synthetic qualified amplitude observations; they do not establish a hardware microphone source or VOX sensitivity.
 
 mod app {
     #[path = "../../src/app/time.rs"]

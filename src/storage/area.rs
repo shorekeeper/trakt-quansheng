@@ -1,18 +1,8 @@
 //! Read-only search between overlay applications and the reference log.
-//!
-//! An occupied sector is rejected after the first chunk containing a
-//! non-FF byte. A potentially erased sector is read in full twice.
-//! Only adjacent sectors that passed both reads form a candidate pair.
-//!
-//! The result is evidence for selecting a fixed layout, not permission to
-//! erase. No write command is issued, and the driver's record addresses
-//! are not changed by this search.
-//!
-//! One pump performs at most 128 transport steps. The entire search has
-//! a 60000-tick deadline and continues to permit foreground watchdog service.
-//!
-//! Compiled only with debug-tools. Other compositions use area_off: Save
-//! still refuses unrecognized sectors with 612, but no search runs.
+//! An occupied sector is rejected after the first chunk containing a non-FF byte. A potentially erased sector is read in full twice. Only adjacent sectors that passed both reads form a candidate pair.
+//! The result is evidence for selecting a fixed layout, not permission to erase. No write command is issued, and the driver's record addresses are not changed by this search.
+//! One pump performs at most 128 transport steps. The entire search has a 60000-tick deadline and continues to permit foreground watchdog service.
+//! Compiled only with debug-tools. Other compositions use area_off: Save still refuses unrecognized sectors with 612, but no search runs.
 
 use crate::app::time::reached;
 use crate::drivers::py25q16::{Flash, Query, Reply};
@@ -146,8 +136,7 @@ impl Probe {
         }
     }
 
-    /// The shared flash must be idle when start is called. Until active
-    /// becomes false, no other owner may begin a flash transaction.
+    /// The shared flash must be idle when start is called. Until active becomes false, no other owner may begin a flash transaction.
     pub(crate) fn pump(&mut self, flash: &mut Flash, now: u32) {
         if !self.active() {
             return;

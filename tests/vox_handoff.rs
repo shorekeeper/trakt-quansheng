@@ -1,9 +1,5 @@
 //! Host register model for the production BK4829 comparator owner.
-//!
-//! Only passive configuration and the event acknowledgement contract are
-//! modeled. Each test has thread-local registers. This checks software
-//! ownership, entry sampling, retained events, and cancellation; it does not
-//! execute the complete transmitter or establish physical VOX behavior.
+//! Only passive configuration and the event acknowledgement contract are modeled. Each test has thread-local registers. This checks software ownership, entry sampling, retained events, and cancellation; it does not execute the complete transmitter or establish physical VOX behavior.
 
 use std::cell::RefCell;
 

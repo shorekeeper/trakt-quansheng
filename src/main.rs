@@ -4,33 +4,16 @@
 #![deny(warnings)]
 
 //! UV-K5 V3 application entry on PY32F071.
-//!
-//! Startup memory checks and board GPIO initialization precede clock decoding,
-//! RF inhibition/readback, watchdog setup, UART endpoint selection, and SysTick.
-//! The application enables interrupts only after its foreground owners exist.
-//!
-//! Default RX begins after boot acquisition. TX uses selected-profile policy,
-//! calibration, battery, carrier, release-history, and deadline checks.
-//! Saved HAM and DW choices are application settings, not retained live permits.
-//!
-//! Settings writes use the journal's two admitted sectors. Explicit Save and
-//! eligible Auto scheduling use the same commit path; calibration remains read
-//! only. The entry point itself performs no settings write.
-//!
-//! The optional boot record publishes initialization observations. Removing
-//! that record does not remove startup checks, RF inhibition, watchdog setup,
-//! fault capture, or the main application.
+//! Startup memory checks and board GPIO initialization precede clock decoding, RF inhibition/readback, watchdog setup, UART endpoint selection, and SysTick. The application enables interrupts only after its foreground owners exist.
+//! Default RX begins after boot acquisition. TX uses selected-profile policy, calibration, battery, carrier, release-history, and deadline checks. Saved HAM and DW choices are application settings, not retained live permits.
+//! Settings writes use the journal's two admitted sectors. Explicit Save and eligible Auto scheduling use the same commit path; calibration remains read only. The entry point itself performs no settings write.
+//! The optional boot record publishes initialization observations. Removing that record does not remove startup checks, RF inhibition, watchdog setup, fault capture, or the main application.
 
 mod invariant;
 mod memory_copy;
 
-// Lexical scope includes the firmware modules declared below. These forms
-// deliberately accept only the existing unformatted assertion conditions
-// and literal panic messages. Adding formatted diagnostics requires an
-// explicit decision rather than silently discarding argument evaluation.
-//
-// Conditions remain active in every profile, including release. Constant
-// fixtures call the same failure entry and still reject invalid results.
+// Lexical scope includes the firmware modules declared below. These forms deliberately accept only the existing unformatted assertion conditions and literal panic messages. Adding formatted diagnostics requires an explicit decision rather than silently discarding argument evaluation.
+// Conditions remain active in every profile, including release. Constant fixtures call the same failure entry and still reject invalid results.
 macro_rules! assert {
     ($condition:expr $(,)?) => {{
         if !$condition {
@@ -70,9 +53,15 @@ mod protocol;
 mod mcu;
 mod startup;
 mod storage;
+#[cfg(any(feature = "editor-overlay", feature = "editor-install"))]
+mod editor_bank;
+mod steps;
+mod ptt_id;
 mod profile;
 mod slope;
 mod frequency_entry;
+#[cfg(feature = "flash-read")]
+mod flash_request;
 mod channel;
 mod ctcss;
 mod dcs;
@@ -172,6 +161,12 @@ pub extern "C" fn __trakt_main() -> ! {
         };
     
         crate::observation::publish!(TRAKT_BOOT, state, 0x544B_5254);
+    }
+
+    // Installation owns the foreground until restart. The ordinary dispatcher never starts in this composition. GPIO parking, RF inhibition, stack initialization and IWDG precede this selection.
+    #[cfg(feature = "editor-install")]
+    if cfg!(feature = "editor-install") {
+        app::install::run(clocks, guard);
     }
 
     app::run(clocks, uart, guard)

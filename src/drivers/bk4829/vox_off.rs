@@ -1,19 +1,7 @@
 //! Absent VOX comparator owner for CW firmware compositions.
-//!
-//! CW images retain the checked persistent VOX choices but expose no VOX
-//! navigation, comparator sampling, or automatic voice request. This concrete
-//! replacement occupies no state and performs no register or event access.
-//! Other firmware compositions use the operational BK4829 comparator driver.
-//!
-//! Zero is the only matching disabled selection. A request to start the
-//! comparator is rejected rather than reported as successful configuration.
-//! Cleanup and polling are inert; observations are always unavailable.
-//! The enclosing RF owners retain their ordinary register initialization,
-//! independent carrier checks, and complete RF-off cleanup.
-//!
-//! MASK is zero because this composition has no VOX event consumer. Receive
-//! signaling retains its separate event mask and acknowledgement ownership.
-//! No captured comparator register or enabled state can be restored here.
+//! CW images retain the checked persistent VOX choices but expose no VOX navigation, comparator sampling, or automatic voice request. This concrete replacement occupies no state and performs no register or event access. Other firmware compositions use the operational BK4829 comparator driver.
+//! Zero is the only matching disabled selection. A request to start the comparator is rejected rather than reported as successful configuration. Cleanup and polling are inert; observations are always unavailable. The enclosing RF owners retain their ordinary register initialization, independent carrier checks, and complete RF-off cleanup.
+//! MASK is zero because this composition has no VOX event consumer. Receive signaling retains its separate event mask and acknowledgement ownership. No captured comparator register or enabled state can be restored here.
 
 use crate::vox::Sample;
 

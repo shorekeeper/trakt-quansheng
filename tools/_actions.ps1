@@ -7,8 +7,13 @@ function Invoke-TraktAudit {
     foreach ($file in $files) {
         Set-TraktBuildDetail ("ASCII audit: " +
             [System.IO.Path]::GetRelativePath($global:TraktRoot, $file.FullName))
+        # Latin1 maps each byte to one code point without decoding UTF-8.
+        # A single regex search rejects every byte above 0x7F, including
+        # a UTF-8 BOM, without creating a PowerShell object per input byte.
         $bytes = [System.IO.File]::ReadAllBytes($file.FullName)
-        if (@($bytes | Where-Object { $_ -gt 127 }).Count -gt 0) {
+        $text = [System.Text.Encoding]::Latin1.GetString($bytes)
+
+        if ([regex]::IsMatch($text, '[^\x00-\x7F]')) {
             $errorsFound.Add("Non-ASCII source: $($file.FullName)")
         }
     }
@@ -225,6 +230,7 @@ function Invoke-TraktToolsTest {
         (Invoke-TraktElfTests),
         (Invoke-TraktStartupTests),
         (Invoke-TraktCalibrationTests),
+        (Invoke-TraktFlashReadTests),
         (Invoke-TraktVersionTests),
         (Invoke-TraktVariantTests),
         (Invoke-TraktBuildUiTests),
@@ -254,7 +260,7 @@ function Invoke-TraktCi {
         [string[]]$Skip = @(),
         [string]$Assign = '',
         [switch]$IgnoreIncrement,
-        [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw', 'cw-debug', 'all')][string]$Variant = 'all'
+        [ValidateSet('full', 'radio', 'compact', 'standalone', 'debug', 'full-fam', 'fsk', 'fsk-debug', 'cw-id', 'cw-local', 'cw', 'cw-debug', 'all')][string]$Variant = 'all'
     )
 
     $selected = @($Only | ForEach-Object { $_ -split ',' } | Where-Object { $_ })

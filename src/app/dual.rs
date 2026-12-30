@@ -1,34 +1,10 @@
 //! Saved Dual Watch selection over one physical receiver.
-//!
-//! enabled is the persistent user choice. selected and listening are runtime
-//! indices only: selected follows the user's tuning and TX selection, while
-//! listening is the temporary RX destination. Switching reception never
-//! mutates either profile or the settings baseline.
-//!
-//! An eligible silent profile dwells for 300 observed ticks after settling.
-//! Carrier SQL holds that destination independently of RX-signaling audio.
-//! Switching can resume 500 ticks after the last observed open carrier.
-//! An unsettled receiver starts a fresh dwell; tune latency is not consumed
-//! as time spent listening to a settled profile.
-//!
-//! The destinations may use different modulation. Each hop is a new receive
-//! request: the receiver retunes, selects FM or AM demodulation, uses the
-//! factory FM threshold row or the fixed AM/CW RSSI scale, and starts fresh
-//! SQL history. Panel turns an unselected CW VFO into a narrow baseband
-//! request without signaling. A selected CW VFO parks DW, because keying,
-//! decoding, and break-in restoration belong to that VFO.
-//!
-//! status exposes the current phase for the DW footer. It is a read-only
-//! projection and cannot change the listening destination or its deadline.
-//!
-//! prepare runs before request construction. PTT and engaged TX pin reception
-//! to the selected VFO. Ineligible UI/RF modes park there without clearing
-//! enabled. Load applies the saved boolean through set, discarding transient
-//! timers and positions. Defaults and Reset RAM construct disabled state.
-//!
-//! This owner performs no I/O and cannot authorize transmission. Selected-VFO
-//! PTT qualification belongs to its own bounded state machine and cannot
-//! reuse the other VFO's carrier history.
+//! enabled is the persistent user choice. selected and listening are runtime indices only: selected follows the user's tuning and TX selection, while listening is the temporary RX destination. Switching reception never mutates either profile or the settings baseline.
+//! An eligible silent profile dwells for 300 observed ticks after settling. Carrier SQL holds that destination independently of RX-signaling audio. Switching can resume 500 ticks after the last observed open carrier. An unsettled receiver starts a fresh dwell; tune latency is not consumed as time spent listening to a settled profile.
+//! The destinations may use different modulation. Each hop is a new receive request: the receiver retunes, selects FM or AM demodulation, uses the factory FM threshold row or the fixed AM/CW RSSI scale, and starts fresh SQL history. Panel turns an unselected CW VFO into a narrow baseband request without signaling. A selected CW VFO parks DW, because keying, decoding, and break-in restoration belong to that VFO.
+//! status exposes the current phase for the DW footer. It is a read-only projection and cannot change the listening destination or its deadline.
+//! prepare runs before request construction. PTT and engaged TX pin reception to the selected VFO. Ineligible UI/RF modes park there without clearing enabled. Load applies the saved boolean through set, discarding transient timers and positions. Defaults and Reset RAM construct disabled state.
+//! This owner performs no I/O and cannot authorize transmission. Selected-VFO PTT qualification belongs to its own bounded state machine and cannot reuse the other VFO's carrier history.
 
 use super::time::reached;
 

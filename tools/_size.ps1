@@ -52,8 +52,207 @@ function Format-TraktSymbolName {
         Replace('$u20$', ' ').Replace('..', '::')
 }
 
+# Match selected ASCII literals against the linked read-only section.
+# Source enumeration alone cannot establish whether LTO retained a string.
+# Overlapping matches are counted once inside each coverage set.
+function Get-TraktResourceCoverage {
+    param(
+        [object]$Elf,
+        [object]$Layout
+    )
+
+    $sections = @($Elf.Sections | Where-Object {
+        $_.Name -ceq '.rodata' -and
+        ($_.Flags -band 2) -ne 0 -and
+        $_.Type -eq 1
+    })
+
+    if ($sections.Count -ne 1) {
+        return @('Resource coverage unavailable: no unique .rodata section.')
+    }
+
+    $section = $sections[0]
+    $offset = [long]$section.Address - [long]$Layout.FlashOrigin
+    $length = [long]$section.Size
+
+    Assert-TraktSpan $offset $length 0 $Elf.Image.Length 'resource section'
+
+    # Latin1 preserves a one-to-one correspondence between byte offsets
+    # and string positions, including bytes outside printable ASCII.
+    $image = [System.Text.Encoding]::Latin1.GetString(
+        $Elf.Image, [int]$offset, [int]$length
+    )
+
+    $plans = @(
+        @{
+            Name = 'Menu hints'
+            Files = @('src/app/menu.rs')
+            Pattern = 'hint:\s*b"(?<text>[^"\\\r\n]+)"'
+        },
+        @{
+            Name = 'Menu labels'
+            Files = @('src/app/menu.rs')
+            Pattern = 'label:\s*b"(?<text>[^"\\\r\n]+)"'
+        },
+        @{
+            Name = 'Menu other text'
+            Files = @('src/app/menu.rs')
+            Pattern = 'b"(?<text>[^"\\\r\n]+)"'
+        },
+        @{
+            Name = 'Channel browser'
+            Files = @('src/app/channels.rs')
+            Pattern = 'b"(?<text>[^"\\\r\n]+)"'
+        },
+        @{
+            Name = 'Detached editors'
+            Files = @(
+                'src/app/channel.rs',
+                'src/app/tx_route.rs',
+                'src/app/tx_signal.rs',
+                'src/app/scan_range.rs'
+            )
+            Pattern = 'b"(?<text>[^"\\\r\n]+)"'
+        },
+        @{
+            Name = 'Diagnostic screens'
+            Files = @('src/app/diagnostic_screens.rs')
+            Pattern = 'b"(?<text>[^"\\\r\n]+)"'
+        },
+        @{
+            Name = 'Other screens'
+            Files = @('src/app/screens.rs')
+            Pattern = 'b"(?<text>[^"\\\r\n]+)"'
+        },
+        @{
+            Name = 'Home screens'
+            Files = @(
+                'src/app/home.rs',
+                'src/app/home_dual.rs',
+                'src/app/home_cw.rs'
+            )
+            Pattern = 'b"(?<text>[^"\\\r\n]+)"'
+        },
+        @{
+            Name = 'TX policy'
+            Files = @('src/app/tx_policy.rs')
+            Pattern = 'b"(?<text>[^"\\\r\n]+)"'
+        }
+    )
+
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $covered = [System.Collections.BitArray]::new([int]$length)
+    $known = [System.Collections.Generic.HashSet[string]]::new(
+        [System.StringComparer]::Ordinal
+    )
+
+    $total = 0
+    $menuTotal = 0
+
+    $lines.Add('')
+    $lines.Add('Linked ASCII resource candidates:')
+    $lines.Add('  Group                 Found   Unique coverage')
+
+    foreach ($plan in $plans) {
+        $strings = [System.Collections.Generic.HashSet[string]]::new(
+            [System.StringComparer]::Ordinal
+        )
+
+        foreach ($relative in $plan.Files) {
+            $path = Join-Path $global:TraktRoot $relative
+            if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+                continue
+            }
+
+            $source = [System.IO.File]::ReadAllText($path)
+
+            foreach ($match in [regex]::Matches($source, $plan.Pattern)) {
+                $literal = $match.Groups['text'].Value
+                if ($literal.Length -lt 4 -or
+                    $literal -match '[^\x20-\x7E]') {
+                    continue
+                }
+
+                $null = $strings.Add($literal)
+            }
+        }
+
+        $found = 0
+        $bytes = 0
+
+        foreach ($literal in $strings) {
+            if (-not $known.Add($literal)) {
+                continue
+            }
+
+            $at = $image.IndexOf(
+                $literal, [System.StringComparison]::Ordinal
+            )
+            if ($at -lt 0) {
+                continue
+            }
+
+            $found++
+
+            while ($at -ge 0) {
+                $end = $at + $literal.Length
+
+                for ($index = $at; $index -lt $end; $index++) {
+                    if (-not $covered[$index]) {
+                        $covered[$index] = $true
+                        $bytes++
+                    }
+                }
+
+                $at = $image.IndexOf(
+                    $literal, ($at + 1),
+                    [System.StringComparison]::Ordinal
+                )
+            }
+        }
+
+        $total += $bytes
+
+        if ($plan.Name.StartsWith('Menu ')) {
+            $menuTotal += $bytes
+        }
+
+        $lines.Add(('  {0,-21} {1,5}   {2,8} B' -f
+            $plan.Name, $found, $bytes))
+    }
+
+    $lines.Add(('  {0,-21}         {1,8} B' -f 'Menu subtotal', $menuTotal))
+    $lines.Add(('  {0,-21}         {1,8} B' -f 'Combined coverage', $total))
+    $lines.Add(('  {0,-21}         {1,8} B' -f 'Other .rodata', ($length - $total)))
+    $lines.Add('')
+    $lines.Add('Coverage matches linked bytes, not guaranteed removable Flash.')
+    $lines.Add('Shared literals and overlaps are credited to the first matching group.')
+    $lines.Add('Escaped literals and strings shorter than four bytes are excluded.')
+    $lines.Add('Essential warnings are measured separately, not selected for removal.')
+
+    return $lines.ToArray()
+}
+
 function Invoke-TraktSize {
     param([string[]]$Arguments)
+
+    if ($Arguments -ccontains '--overlay') {
+        if ($Arguments.Count -ne 1) {
+            return (New-TraktResult -ExitCode 2 -Output @(
+                'Usage: size --overlay'
+            ))
+        }
+        return (Invoke-TraktOverlayProbe)
+    }
+
+    if ($Arguments -ccontains '--editors') {
+        if ($Arguments.Count -ne 1) {
+            return (New-TraktResult -ExitCode 2 -Output @(
+                'Usage: size --editors'
+            ))
+        }
+        return (Invoke-TraktEditorProbe)
+    }
 
     try {
         [string[]]$rest = @($Arguments | Where-Object { $_ -cne '--no-overflow-checks' })
@@ -165,6 +364,56 @@ function Invoke-TraktSize {
         $lines.Add("Flash image $used B of $capacity B; $state")
         $lines.Add(("Sized symbols $attributed B; unattributed $($used - $attributed) B " +
             '(anonymous strings, panic locations, alignment)'))
+
+        $lines.Add('')
+        $lines.Add('Allocated sections of the analysis link:')
+
+        foreach ($section in $elf.Sections) {
+            if (($section.Flags -band 2) -eq 0 -or $section.Size -eq 0) {
+                continue
+            }
+
+            $lines.Add(('  {0,-18} {1,8} B  0x{2:X8}' -f
+                $section.Name, $section.Size, $section.Address))
+        }
+
+        $lines.Add('')
+        $lines.Add(('Static RAM           {0,8} B' -f
+            $elf.Memory.StaticRamBytes))
+        $lines.Add(('RAM headroom         {0,8} B' -f
+            $elf.Memory.RamHeadroomBytes))
+        $lines.Add(('Reserved stack       {0,8} B' -f
+            $elf.Memory.StackBudgetBytes))
+        $lines.Add(('Flash load           {0,8} B' -f
+            $elf.Memory.FlashLoadBytes))
+        $lines.Add(('Flash gaps           {0,8} B' -f
+            $elf.Memory.FlashGapBytes))
+
+        foreach ($line in Get-TraktResourceCoverage -Elf $elf -Layout $layout) {
+            $lines.Add($line)
+        }
+
+        $lines.Add('')
+        $lines.Add('Meter Flash symbols:')
+
+        $meterBytes = 0L
+        foreach ($symbol in $elf.Symbols) {
+            if ($symbol.Section -cnotin $flash) {
+                continue
+            }
+
+            $module = Get-TraktSymbolModule $symbol.Name
+            if ($module -cne 'trakt::drivers::bk4829::meter') {
+                continue
+            }
+
+            $meterBytes += $symbol.Size
+            $lines.Add(('  {0,7} B  {1}' -f
+                $symbol.Size, (Format-TraktSymbolName $symbol.Name)))
+        }
+
+        $lines.Add("Meter sized symbols: $meterBytes B")
+        $lines.Add('The meter SRAM record is not included in this Flash subtotal.')
         $lines.Add('')
         $lines.Add('Largest modules by sized Flash symbols:')
         foreach ($entry in @($modules.GetEnumerator() |

@@ -1,29 +1,9 @@
 //! Microphone AGC and TX compression under transmitter ownership.
-//!
-//! The supplied UV-K5 V3 reference driver selects compression ratio 2:1,
-//! zero-point code 86, and noise-point code 64 in REG_29. Their complete word
-//! is AB40. REG_31 bit three enables companding. The existing RX expander
-//! word has ratio zero and is not changed by this TX owner.
-//!
-//! MIC AGC is controlled by REG_19 bit 15: clear enables it, set disables it.
-//! All other REG_19 bits remain as captured. No undocumented AGC strength,
-//! attack, release, analog input gain, or automatic normalization is invented.
-//!
-//! prepare captures REG_19 and REG_29 before changing them. It runs at the
-//! existing muted microphone-configuration position before PA admission.
-//! The transmitter sets REG_31 bit three at its ordinary following position.
-//! Exact readback is checked by the same pre-PA and running TX checkpoints.
-//!
-//! Synthetic tail entry clears companding before MIC ADC is excluded and
-//! the tone or modem owner starts. AGC and passive compressor coefficients
-//! remain owned until complete RF-off cleanup. stop clears companding and
-//! restores both captured words; the transmitter separately restores its
-//! captured REG_31 word. No enabled profile is retained into RX.
-//!
-//! This owner performs no frequency, RF-link, PA, event-mask, AF-route,
-//! amplifier, or deadline write. CW and automatic acknowledgements do not
-//! prepare it. Register retention establishes configuration only, not a
-//! measured compression ratio, clipping margin, or RF deviation.
+//! The supplied UV-K5 V3 reference driver selects compression ratio 2:1, zero-point code 86, and noise-point code 64 in REG_29. Their complete word is AB40. REG_31 bit three enables companding. The existing RX expander word has ratio zero and is not changed by this TX owner.
+//! MIC AGC is controlled by REG_19 bit 15: clear enables it, set disables it. All other REG_19 bits remain as captured. No undocumented AGC strength, attack, release, analog input gain, or automatic normalization is invented.
+//! prepare captures REG_19 and REG_29 before changing them. It runs at the existing muted microphone-configuration position before PA admission. The transmitter sets REG_31 bit three at its ordinary following position. Exact readback is checked by the same pre-PA and running TX checkpoints.
+//! Synthetic tail entry clears companding before MIC ADC is excluded and the tone or modem owner starts. AGC and passive compressor coefficients remain owned until complete RF-off cleanup. stop clears companding and restores both captured words; the transmitter separately restores its captured REG_31 word. No enabled profile is retained into RX.
+//! This owner performs no frequency, RF-link, PA, event-mask, AF-route, amplifier, or deadline write. CW and automatic acknowledgements do not prepare it. Register retention establishes configuration only, not a measured compression ratio, clipping margin, or RF deviation.
 
 use super::{read, write};
 use crate::voice::Settings;
@@ -48,8 +28,7 @@ impl Processing {
         }
     }
 
-    /// Caller owns muted TX preparation with no admitted PA.
-    /// No other context may change these microphone registers while active.
+    /// Caller owns muted TX preparation with no admitted PA. No other context may change these microphone registers while active.
     pub(crate) fn prepare(&mut self, settings: Settings) -> Result<(), u32> {
         if self.active {
             return Err(0x7D01);
@@ -70,8 +49,7 @@ impl Processing {
         self.check_words()
     }
 
-    /// The transmitter owns the complete REG_31 word and applies this bit
-    /// at its established modulation-configuration position.
+    /// The transmitter owns the complete REG_31 word and applies this bit at its established modulation-configuration position.
     pub(crate) const fn control(&self) -> u16 {
         if self.active && self.compressed { 8 } else { 0 }
     }
@@ -96,8 +74,7 @@ impl Processing {
         Ok(())
     }
 
-    /// Stop microphone companding before synthetic generator ownership.
-    /// Clearing only bit three preserves VOX and the event-owner contract.
+    /// Stop microphone companding before synthetic generator ownership. Clearing only bit three preserves VOX and the event-owner contract.
     pub(crate) fn tail(&mut self) {
         if self.control() != 0 {
             write(0x31, read(0x31) & !8);
@@ -105,8 +82,7 @@ impl Processing {
         self.compressed = false;
     }
 
-    /// Call after PA and RF links are off. Restore passive coefficients and
-    /// AGC choice without restoring any live transmitter or receive resource.
+    /// Call after PA and RF links are off. Restore passive coefficients and AGC choice without restoring any live transmitter or receive resource.
     pub(crate) fn stop(&mut self) {
         if self.active {
             self.tail();

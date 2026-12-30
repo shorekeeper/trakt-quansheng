@@ -1,14 +1,6 @@
 //! Fields decoded from the board's 512-byte factory block.
-//!
-//! Battery entries are six little-endian words at 140. Miscellaneous
-//! calibration begins at 188: signed crystal correction, two filter words,
-//! volume gain, and DAC gain. Raw values are retained without replacement.
-//!
-//! Flags are plausibility checks, not factory authenticity:
-//! bit 0 rejects an all-zero or all-FF block; bit 1 checks the first battery
-//! pair; bit 2 checks crystal and audio-gain ranges. Battery units are not
-//! inferred, and the remaining four entries are not ordered or overridden.
-//!
+//! Battery entries are six little-endian words at 140. Miscellaneous calibration begins at 188: signed crystal correction, two filter words, volume gain, and DAC gain. Raw values are retained without replacement.
+//! Flags are plausibility checks, not factory authenticity: bit 0 rejects an all-zero or all-FF block; bit 1 checks the first battery pair; bit 2 checks crystal and audio-gain ranges. Battery units are not inferred, and the remaining four entries are not ordered or overridden.
 //! CRC32 is reflected ISO-HDLC, initial and final XOR FFFFFFFF.
 
 #[derive(Clone, Copy)]
@@ -38,9 +30,7 @@ impl Summary {
     }
 }
 
-/// Reflected CRC32 over exactly the supplied bytes, without allocation or
-/// device access. Runtime callers share this call boundary. Constant format
-/// fixtures evaluate the same implementation during compilation.
+/// Reflected CRC32 over exactly the supplied bytes, without allocation or device access. Runtime callers share this call boundary. Constant format fixtures evaluate the same implementation during compilation.
 #[inline(never)]
 pub(crate) const fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = u32::MAX;

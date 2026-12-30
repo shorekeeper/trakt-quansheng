@@ -1,28 +1,9 @@
 //! Foreground navigation, settings application, and dirty-state ownership.
-//!
-//! Home requests reception after boot acquisition. Saved HAM and Dual Watch
-//! selections are restored by Load. Defaults and Reset RAM select HAM On and
-//! DW Off. Runtime monitor, scan progress, and temporary DW receive position
-//! are not saved. Channel import preserves independent global settings.
-//!
-//! Menu navigation does not retune until an accepted action changes a profile.
-//! VFO route and signal editors hold detached candidates and mask reception
-//! while open. Channel editing and bank mutation disable the operation's
-//! requested RX state; cancelling a channel draft does not re-enable it.
-//!
-//! The baseline contains the entire logical settings snapshot. Input changes
-//! reconcile it after dispatch. Scan tuning reconciles only when frequency or
-//! slot changes; temporary DW hops never affect it. Successful committed Save
-//! and validated Load accept a baseline. Reset RAM and TestTorn do not.
-//!
-//! No Auto requires explicit saving. Warn offers a Save when leaving changed
-//! settings. Auto schedules the ordinary journal operation only when admission
-//! permits it. The dirty marker is a comparison result, not storage ownership.
-//!
-//! F release selects A/B unless Hold toggled monitor. Numeric Down starts
-//! frequency input. Detached editors consume their own keys. TX admission
-//! requires the Home radio scope and cannot be obtained through a draft,
-//! navigation event, import acknowledgement, or a retained live deadline.
+//! Home requests reception after boot acquisition. Saved HAM and Dual Watch selections are restored by Load. Defaults and Reset RAM select HAM On and DW Off. Runtime monitor, scan progress, and temporary DW receive position are not saved. Channel import preserves independent global settings.
+//! Menu navigation does not retune until an accepted action changes a profile. VFO route and signal editors hold detached candidates and mask reception while open. Channel editing and bank mutation disable the operation's requested RX state; cancelling a channel draft does not re-enable it.
+//! The baseline contains the entire logical settings snapshot. Input changes reconcile it after dispatch. Scan tuning reconciles only when frequency or slot changes; temporary DW hops never affect it. Successful committed Save and validated Load accept a baseline. Reset RAM and TestTorn do not.
+//! No Auto requires explicit saving. Warn offers a Save when leaving changed settings. Auto schedules the ordinary journal operation only when admission permits it. The dirty marker is a comparison result, not storage ownership.
+//! F release selects A/B unless Hold toggled monitor. Numeric Down starts frequency input. Detached editors consume their own keys. TX admission requires the Home radio scope and cannot be obtained through a draft, navigation event, import acknowledgement, or a retained live deadline.
 
 use crate::drivers::{
     adc::Reading,
@@ -92,6 +73,7 @@ pub(super) struct Panel {
     pub(super) light: bool,
     pub(super) period: u32,
     sounds: super::sound::Settings,
+    identification: crate::ptt_id::Settings,
     voice: crate::voice::Settings,
     vox: crate::vox::Settings,
     vox_gate: crate::vox::EventGate,
@@ -101,6 +83,9 @@ pub(super) struct Panel {
     cw_word: u32,
     cw_controls: crate::cw_controls::Controls,
     cw_tail: crate::cw_tail::Settings,
+    // Volatile diagnostic/startup choices, deliberately outside Snapshot.
+    cw_startup: u8,
+    cw_setup_wait: u8,
     #[cfg(feature = "cw")]
     cw_scope: super::cw_scope::Scope,
     #[cfg(feature = "cw")]
@@ -121,6 +106,8 @@ pub(super) struct Panel {
     import_decision: Option<bool>,
     import_ready_at: u32,
     channel_editor: Option<super::channel::Editor>,
+    #[cfg(feature = "editor-overlay")]
+    editor_window: super::overlay::Window,
     changes: Changes,
     preferences: super::preferences::Preferences,
     autosave: super::preferences::Autosave,
@@ -150,11 +137,7 @@ fn digit(key: Key) -> bool {
 }
 
 impl Panel {
-    /// Construct once after BSS initialization with exclusive ownership of
-    /// the channel bank and settings baseline. The caller must invoke
-    /// accept_baseline after construction returns and before input dispatch.
-    /// Baseline serialization must not nest under the constructor's local
-    /// Panel allocation.
+    /// Construct once after BSS initialization with exclusive ownership of the channel bank and settings baseline. The caller must invoke accept_baseline after construction returns and before input dispatch. Baseline serialization must not nest under the constructor's local Panel allocation.
     #[inline(never)]
     pub(super) unsafe fn new() -> Self {
         let mut operation = Operation::new();
@@ -170,6 +153,7 @@ impl Panel {
             light: true,
             period: 250,
             sounds: super::sound::Settings::new(),
+            identification: crate::ptt_id::Settings::new(),
             voice: crate::voice::Settings::new(),
             vox: crate::vox::Settings::new(),
             vox_gate: crate::vox::EventGate::new(),
@@ -179,6 +163,8 @@ impl Panel {
             cw_word: 0,
             cw_controls: crate::cw_controls::Controls::new(),
             cw_tail: crate::cw_tail::Settings::new(),
+            cw_startup: 0,
+            cw_setup_wait: 0,
             #[cfg(feature = "cw")]
             cw_scope: super::cw_scope::Scope::new(),
             #[cfg(feature = "cw")]
@@ -197,6 +183,8 @@ impl Panel {
             import_decision: None,
             import_ready_at: 0,
             channel_editor: None,
+            #[cfg(feature = "editor-overlay")]
+            editor_window: super::overlay::Window::new(),
             changes: unsafe { Changes::new() },
             preferences: super::preferences::Preferences::new(),
             appearance: super::appearance::Settings::new(),
@@ -237,11 +225,22 @@ impl Panel {
             cw: self.operation.cw_selected(),
             cw_controls: self.cw_controls,
             cw_tail: self.cw_tail,
-            cw_settings: match crate::cw::Settings::decode(self.cw_word) {
-                Some(value) => value,
-                None => panic!("owned CW settings rejected"),
+            cw_startup: self.cw_startup,
+            cw_setup_wait: self.cw_setup_wait,
+            // The saved CW word remains opaque to non-CW navigation. Record admission and restoration independently validate it. Only a runtime CW editor needs its expanded representation.
+            cw_settings: if cfg!(feature = "cw") {
+                match crate::cw::Settings::decode(self.cw_word) {
+                    Some(value) => value,
+                    None => panic!("owned CW settings rejected"),
+                }
+            } else {
+                crate::cw::Settings::new()
             },
-            step: tune.map_or(12_500, |tune| tune.step),
+            step: if self.operation.cw_selected() {
+                self.operation.cw_step()
+            } else {
+                tune.map_or(12_500, |tune| tune.step)
+            },
             sql: self.operation.squelch,
             monitor: request.monitor,
             light: self.light,
@@ -251,6 +250,8 @@ impl Panel {
             voice: self.voice,
             vox: self.vox,
             slope: self.slope,
+            #[cfg(feature = "ptt-id")]
+            identification: self.identification,
             slope_frequency: self.operation.transmit_with(self.bank, self.slope),
             ham: self.ham,
             power: self.power,
@@ -270,10 +271,7 @@ impl Panel {
         self.autosave.changed(crate::mcu::tick::snapshot());
     }
 
-    /// Accept the current settings as the clean baseline. Boot calls this
-    /// after the constructor returns, before interrupts and input dispatch.
-    /// Snapshot serialization then does not share the constructor's stack
-    /// lifetime. Validated Load and committed Save use the same acceptance.
+    /// Accept the current settings as the clean baseline. Boot calls this after the constructor returns, before interrupts and input dispatch. Snapshot serialization then does not share the constructor's stack lifetime. Validated Load and committed Save use the same acceptance.
     #[inline(never)]
     pub(super) fn accept_baseline(&mut self) {
         let current = self.saved_state();
@@ -289,9 +287,7 @@ impl Panel {
         self.cue = Some(super::feedback::Cue::Saved);
     }
 
-    /// CW Home enters its native settings page directly. All other screens
-    /// retain the root menu. Candidates and confirmation use the same menu
-    /// owner; opening the page applies no setting or transmission request.
+    /// CW Home enters its native settings page directly. All other screens retain the root menu. Candidates and confirmation use the same menu owner; opening the page applies no setting or transmission request.
     fn open_menu(&mut self) {
         self.operation.stop_scan();
         self.f_held = false;
@@ -309,6 +305,65 @@ impl Panel {
 
         self.menu.open();
         self.screen = Screen::Menu;
+    }
+
+    /// Determine the exact code body required by this screen. The channel editor can contain a nested route or signal draft. Its resident dispatcher uses the same precedence as this projection.
+    #[cfg(feature = "editor-overlay")]
+    #[inline(never)]
+    fn editor_image(&self) -> u8 {
+        use super::overlay;
+
+        match self.screen {
+            Screen::Channels => overlay::BROWSER,
+            Screen::Channel => match self.channel_editor.as_ref() {
+                Some(editor) => editor.image(),
+                None => overlay::CHANNEL,
+            },
+            Screen::TxRoute => overlay::ROUTE,
+            Screen::TxSignal | Screen::RxSignal => overlay::SIGNAL,
+            Screen::ScanRange => overlay::RANGE,
+            _ => 0,
+        }
+    }
+
+    /// Editor screens exclude channel import and journal scheduling while their shared execution window is selected. The window can be reused without a transfer when the current body already matches.
+    #[cfg(feature = "editor-overlay")]
+    pub(super) fn editor_owned(&self) -> bool {
+        self.editor_image() != 0 || self.editor_window.busy()
+    }
+
+    /// Run only after the journal and transmitter release their resources. A completed transfer or terminal error requests a fresh LCD frame.
+    #[cfg(feature = "editor-overlay")]
+    pub(super) fn editor_pump(
+        &mut self, now: u32, memory: &mut crate::storage::Memory,
+    ) -> bool {
+        let id = self.editor_image();
+        self.editor_window.pump(id, now, memory)
+    }
+
+    /// An incomplete or rejected body cannot consume editor input. Returning from a failed editor discards detached drafts without modifying a channel, applying a route, or accepting a baseline.
+    #[cfg(feature = "editor-overlay")]
+    fn editor_blocked(&mut self, event: Event) -> bool {
+        let id = self.editor_image();
+
+        if self.editor_window.available(id) {
+            return false;
+        }
+
+        if self.editor_window.error() != 0
+            && matches!(event.key, Key::Exit)
+            && matches!(event.edge, Edge::Down)
+        {
+            self.channel_editor = None;
+            self.route_editor = None;
+            self.signal_editor = None;
+            self.range_editor = None;
+            self.editor_window.dismiss();
+            self.menu.open();
+            self.screen = Screen::Menu;
+        }
+
+        true
     }
 
     fn open_channel_editor(&mut self, slot: usize) {
@@ -401,6 +456,10 @@ impl Panel {
                     self.screen = Screen::Home;
                 }
             }
+            Effect::Audition(cue) => {
+                // Preview does not replace either saved sound selection. Feedback retains the normal local-only RF ownership rules.
+                self.cue = Some(cue);
+            }
             Effect::Set(Setting::SlopeEnabled, value) => {
                 if cfg!(feature = "fam") && value < 2 {
                     self.slope.enabled = value != 0;
@@ -431,7 +490,10 @@ impl Panel {
                 self.preferences.spectrum = value != 0;
             }
             Effect::Set(Setting::SpectrumStep, value) => {
-                self.preferences.spectrum_step = value as u8;
+                if value < crate::steps::COUNT {
+                    self.preferences.spectrum_step =
+                        crate::steps::code_at(value) as u8;
+                }
             }
             Effect::Set(Setting::SpectrumRssi, value) => {
                 self.preferences.spectrum_rssi = if value == 32 {
@@ -489,6 +551,24 @@ impl Panel {
                     self.tot = value as u8;
                 }
             }
+            #[cfg(feature = "ptt-id")]
+            Effect::Set(Setting::MyId, value) => {
+                if value <= 65535 {
+                    self.identification.set_number(value as u16);
+                }
+            }
+            #[cfg(feature = "ptt-id")]
+            Effect::Set(Setting::PttId, value) => {
+                if value > 2 || !self.identification.set_transmit(value as u8) {
+                    self.cue = Some(super::feedback::Cue::Reject);
+                }
+            }
+            #[cfg(feature = "ptt-id")]
+            Effect::Set(Setting::IdReceive, value) => {
+                if value < 2 {
+                    self.identification.receive = value != 0;
+                }
+            }
             Effect::Set(Setting::Roger, value) => {
                 self.sounds.roger = value as u8;
             }
@@ -518,36 +598,70 @@ impl Panel {
                     _ => 500,
                 };
             }
+            Effect::Set(Setting::CwStartup, value) => {
+                if cfg!(feature = "cw-debug") && value < 2 {
+                    self.cw_startup = value as u8;
+                    #[cfg(feature = "cw")]
+                    self.cw.cancel();
+                }
+            }
+            Effect::Set(Setting::CwSetupWait, value) => {
+                if cfg!(feature = "cw-debug") && value < 4 {
+                    self.cw_setup_wait = value as u8;
+                    #[cfg(feature = "cw")]
+                    self.cw.cancel();
+                }
+            }
             Effect::Set(setting, value) => {
                 if let Some(field) = setting.vox_field() {
                     let _ = self.vox.configure(field, value);
-                } else if let Some(field) = setting.tail_field() {
-                    if self.cw_tail.configure(field, value) {
-                        #[cfg(feature = "cw")]
-                        self.cw.cancel();
+                } else {
+                    // An absent CW runtime retains its checked settings through Save and Load, but has no editable CW owner. Ordinary appearance and radio controls are independent of those persistent fields.
+                    if cfg!(feature = "cw") {
+                        if let Some(field) = setting.tail_field() {
+                            if self.cw_tail.configure(field, value) {
+                                #[cfg(feature = "cw")]
+                                self.cw.cancel();
+                            }
+                            return;
+                        }
+
+                        if let Some(field) = setting.control_field() {
+                            if self.cw_controls.configure(field, value) {
+                                #[cfg(feature = "cw")]
+                                self.cw.cancel();
+                            }
+                            return;
+                        }
+
+                        if let Some(field) = setting.cw_field() {
+                            let mut settings = match crate::cw::Settings::decode(
+                                self.cw_word,
+                            ) {
+                                Some(value) => value,
+                                None => panic!("owned CW settings rejected"),
+                            };
+
+                            let value = if field == 6 && !cfg!(feature = "cw-debug") {
+                                if value == 1 { 2 } else { value }
+                            } else {
+                                value
+                            };
+
+                            if settings.configure(field, value) {
+                                self.cw_word = settings.word();
+
+                                #[cfg(feature = "cw")]
+                                self.cw.restore_settings(self.cw_word);
+                            }
+
+                            return;
+                        }
                     }
-                } else if let Some(field) = setting.control_field() {
-                    if self.cw_controls.configure(field, value) {
-                        #[cfg(feature = "cw")]
-                        self.cw.cancel();
+
+                    if !self.appearance.configure(setting, value) {
+                        let _ = self.operation.configure(setting, value);
                     }
-                } else if let Some(field) = setting.cw_field() {
-                    let mut settings = match crate::cw::Settings::decode(self.cw_word) {
-                        Some(value) => value,
-                        None => panic!("owned CW settings rejected"),
-                    };
-                    let value = if field == 6 && !cfg!(feature = "cw-debug") {
-                        if value == 1 { 2 } else { value }
-                    } else {
-                        value
-                    };
-                    if settings.configure(field, value) {
-                        self.cw_word = settings.word();
-                        #[cfg(feature = "cw")]
-                        self.cw.restore_settings(self.cw_word);
-                    }
-                } else if !self.appearance.configure(setting, value) {
-                    let _ = self.operation.configure(setting, value);
                 }
             }
             Effect::Action(action) => match action {
@@ -645,8 +759,7 @@ impl Panel {
 
                     #[cfg(not(feature = "spectrum"))]
                     {
-                        // The selected menu catalog has no Spectrum action.
-                        // A direct internal request still cannot retune RF.
+                        // The selected menu catalog has no Spectrum action. A direct internal request still cannot retune RF.
                         self.cue = Some(super::feedback::Cue::Reject);
                     }
                 }
@@ -736,13 +849,18 @@ impl Panel {
         }
     }
 
-    /// Persistent changes are reconciled after dispatch. Draft edits,
-    /// cursor motion, and cancelled candidates leave the baseline unchanged.
+    /// Persistent changes are reconciled after dispatch. Draft edits, cursor motion, and cancelled candidates leave the baseline unchanged.
     #[inline(never)]
     pub(super) fn handle(&mut self, event: Event) {
         self.last = Some(event);
 
         if matches!(event.key, Key::Ptt) {
+            return;
+        }
+
+        // A single input batch can select a different nested editor. Recheck ownership for each event, not just once per batch.
+        #[cfg(feature = "editor-overlay")]
+        if self.editor_blocked(event) {
             return;
         }
 
@@ -763,8 +881,7 @@ impl Panel {
 
         self.dispatch(event);
 
-        // Navigation and any profile/setting operation cannot inherit a
-        // voice latch or an automatic request from the preceding UI state.
+        // Navigation and any profile/setting operation cannot inherit a voice latch or an automatic request from the preceding UI state.
         if matches!(event.edge, Edge::Down | Edge::Hold | Edge::Repeat) {
             self.cancel_vox();
         }
@@ -1220,6 +1337,8 @@ impl Panel {
         { false }
     }
 
+    /// CW foreground ownership requires an enabled Home VFO with no detached frequency entry or scan. Display scheduling, contact acquisition and RF admission use the same eligibility predicate.
+    #[inline(never)]
     pub(super) fn cw_active(&self) -> bool {
         cfg!(feature = "cw")
             && matches!(self.screen, Screen::Home)
@@ -1237,6 +1356,16 @@ impl Panel {
     #[cfg(feature = "cw")]
     pub(super) fn cw_tail_word(&self) -> u8 {
         self.cw_tail.word()
+    }
+
+    /// Ordinary CW supplies fixed SYNC and KEEP ALL startup choices. Diagnostics may supply volatile overrides. The transmitter validates and freezes the resulting values for one complete attempt.
+    #[cfg(feature = "cw")]
+    pub(super) fn cw_start_options(&self) -> (u8, u8) {
+        if cfg!(feature = "cw-debug") {
+            (self.cw_startup, self.cw_setup_wait)
+        } else {
+            (0, 0)
+        }
     }
 
     #[cfg(feature = "cw")]
@@ -1291,8 +1420,7 @@ impl Panel {
         )
     }
 
-    /// RX observations come from the receiver's independent fast envelope.
-    /// TX observations follow the transmitter's completed foreground step.
+    /// RX observations come from the receiver's independent fast envelope. TX observations follow the transmitter's completed foreground step.
     #[cfg(feature = "cw")]
     pub(super) fn observe_cw(
         &mut self,
@@ -1319,8 +1447,7 @@ impl Panel {
         }
     }
 
-    /// Zero outside the dedicated probe. Selection is volatile and frozen
-    /// by the transmitter at a newly admitted PTT attempt.
+    /// Zero outside the dedicated probe. Selection is volatile and frozen by the transmitter at a newly admitted PTT attempt.
     #[cfg(feature = "fsk")]
     pub(super) fn fsk_status(&self) -> u8 {
         if matches!(self.screen, Screen::Fsk) { self.fsk.selected() } else { 0 }
@@ -1335,8 +1462,7 @@ impl Panel {
         }
     }
 
-    /// Automatic responses are admitted on any FSK application tab, not on
-    /// another radio screen. Manual PTT retains tx_scope and can_send.
+    /// Automatic responses are admitted on any FSK application tab, not on another radio screen. Manual PTT retains tx_scope and can_send.
     #[cfg(feature = "fsk")]
     pub(super) fn fsk_ack_scope(&self) -> bool {
         let request = self.receive_request();
@@ -1422,9 +1548,7 @@ impl Panel {
         self.screen = Screen::LastFault;
     }
 
-    /// Save uses the ordinary journal and its existing exact completion event.
-    /// Automatic scheduling does not accept a baseline before commit succeeds.
-    /// The caller excludes carrier activity, PTT, TX, boot cues, and busy I/O.
+    /// Save uses the ordinary journal and its existing exact completion event. Automatic scheduling does not accept a baseline before commit succeeds. The caller excludes carrier activity, PTT, TX, boot cues, and busy I/O.
     pub(super) fn autosave_poll(
         &mut self,
         now: u32,
@@ -1455,8 +1579,7 @@ impl Panel {
             self.automatic_save = true;
             self.file_action = Some(FileAction::Save);
 
-            // Keep the requested RX state. The foreground temporarily masks
-            // it while the journal is busy, then reception resumes normally.
+            // Keep the requested RX state. The foreground temporarily masks it while the journal is busy, then reception resumes normally.
         }
     }
 
@@ -1467,13 +1590,18 @@ impl Panel {
     #[inline(never)]
     pub(super) fn saved_state(&self) -> SavedState {
         let mut state = self.operation.snapshot(self.bank, self.light, self.period);
+
+        // Operation owns the low squelch byte. The identification owner supplies the independent nineteen-bit extension.
+        state.words[5] |= self.identification.word() << 8;
+
         state.words[6] = self.sounds.word()
             | (self.voice.word() << 24)
             | ((self.cw_tail.word() as u32) << 26);
         state.words[7] = self.power as u32 | (self.cw_controls.word() << 4);
         self.preferences.write(&mut state.words);
         state.words[108] = self.appearance.word();
-        state.words[109] = self.tot as u32;
+        // Operation owns both CW increments above the timeout byte.
+        state.words[109] = (state.words[109] & !255) | self.tot as u32;
         state.words[110] = (!self.ham) as u32 | (self.vox.word() << 1);
         state.words[111] = self.dual.enabled() as u32
             | ((self.slope.word() as u32) << 1)
@@ -1520,6 +1648,24 @@ impl Panel {
         }
     }
 
+    /// The selected number is global. The receiver and transmitter retain separate operational state and never modify these saved choices.
+    #[cfg(feature = "ptt-id")]
+    pub(super) fn identification(&self) -> crate::ptt_id::Settings {
+        self.identification
+    }
+
+    /// A stable single-profile voice Home owns identification reception. Dual Watch and scanning can change destinations independently of the FIFO frame, so neither is eligible for this short packet mode.
+    #[cfg(feature = "ptt-id")]
+    pub(super) fn identification_rx(&self) -> bool {
+        self.identification.receive
+            && matches!(self.screen, Screen::Home)
+            && !self.operation.cw_selected()
+            && !self.operation.editing()
+            && !self.operation.scanning()
+            && !self.dual_active()
+            && !self.unsaved_warning
+    }
+
     pub(super) fn sound_settings(&self) -> super::sound::Settings {
         self.sounds
     }
@@ -1551,6 +1697,13 @@ impl Panel {
         };
         let sounds = match super::sound::Settings::decode(state.words[6]) {
             Some(sounds) => sounds,
+            None => return false,
+        };
+
+        let identification = match crate::ptt_id::Settings::decode(
+            state.words[5] >> 8,
+        ) {
+            Some(value) => value,
             None => return false,
         };
 
@@ -1596,8 +1749,11 @@ impl Panel {
         self.unsaved_warning = false;
         self.automatic_save = false;
         self.sounds = sounds;
+        self.identification = identification;
         self.voice = voice;
         self.cw_tail = cw_tail;
+        self.cw_startup = 0;
+        self.cw_setup_wait = 0;
         self.power = (state.words[7] & 15) as u8;
         self.cw_controls = cw_controls;
         self.tot = state.words[109] as u8;
@@ -1646,6 +1802,8 @@ impl Panel {
         self.cw_word = 0;
         self.cw_controls = crate::cw_controls::Controls::new();
         self.cw_tail = crate::cw_tail::Settings::new();
+        self.cw_startup = 0;
+        self.cw_setup_wait = 0;
         self.cue = None;
         #[cfg(feature = "cw")]
         {
@@ -1662,6 +1820,7 @@ impl Panel {
         self.light = true;
         self.period = 250;
         self.sounds = super::sound::Settings::new();
+        self.identification = crate::ptt_id::Settings::new();
         self.voice = crate::voice::Settings::new();
         self.vox = crate::vox::Settings::new();
         self.cancel_vox();
@@ -1680,11 +1839,7 @@ impl Panel {
         self.reconcile_settings();
     }
 
-    /// Operational VOX is available only in non-CW firmware compositions.
-    /// There it remains voice Home only: FSK tabs, drafts, imports, and
-    /// scanning exclude requests. The threshold graph may observe the
-    /// comparator without TX permission. CW images retain saved choices
-    /// but expose neither the graph nor an automatic voice scope.
+    /// Operational VOX is available only in non-CW firmware compositions. There it remains voice Home only: FSK tabs, drafts, imports, and scanning exclude requests. The threshold graph may observe the comparator without TX permission. CW images retain saved choices but expose neither the graph nor an automatic voice scope.
     pub(super) fn vox_scope(&self) -> bool {
         !cfg!(feature = "cw") && matches!(self.screen, Screen::Home)
             && !self.operation.cw_selected()
@@ -1701,8 +1856,7 @@ impl Panel {
         !cfg!(feature = "cw") && matches!(self.screen, Screen::VoxGraph)
     }
 
-    /// Zero disables the comparator. Unsupported saved thresholds remain
-    /// data rather than being silently masked into an admitted threshold.
+    /// Zero disables the comparator. Unsupported saved thresholds remain data rather than being silently masked into an admitted threshold.
     pub(super) fn vox_threshold(&self) -> u16 {
         if cfg!(feature = "cw") { return 0; }
         if self.vox_graph_active() {
@@ -1720,14 +1874,12 @@ impl Panel {
         self.vox_gate.cancel();
     }
 
-    /// Normal quiet hold expiry is distinct from a cancelled request.
-    /// The RF owner still checks the attempt and remaining TOT budget.
+    /// Normal quiet hold expiry is distinct from a cancelled request. The RF owner still checks the attempt and remaining TOT budget.
     pub(super) fn vox_completed(&self) -> bool {
         !cfg!(feature = "cw") && self.vox_scope() && self.vox_gate.completed()
     }
 
-    /// Presentation follows the actual request gate. It does not equate a
-    /// detector VOICE latch with admitted RF or measured microphone level.
+    /// Presentation follows the actual request gate. It does not equate a detector VOICE latch with admitted RF or measured microphone level.
     fn vox_status(&self, now: u32) -> &'static [u8] {
         if cfg!(feature = "cw") { return b""; }
         if !self.vox.enabled {
@@ -1742,10 +1894,7 @@ impl Panel {
     }
 
 
-    /// RF owners supply comparator observations. Setup is a known bounded
-    /// handoff: it may retain the original finite hold but cannot renew it.
-    /// Busy carrier/speaker observations inhibit only initial acquisition;
-    /// the engaged automatic transmitter has already taken exclusive RF.
+    /// RF owners supply comparator observations. Setup is a known bounded handoff: it may retain the original finite hold but cannot renew it. Busy carrier/speaker observations inhibit only initial acquisition; the engaged automatic transmitter has already taken exclusive RF.
     pub(super) fn vox_drive(
         &mut self,
         now: u32,
@@ -1762,6 +1911,23 @@ impl Panel {
             now, self.vox, sample,
             allowed && self.vox_scope(), inhibited,
         )
+    }
+
+    /// About accepts two local inspection choices. Zero selects the autonomous sector map; One selects the serial inspection endpoint. Neither choice can originate from a UART command. Consume the event before checking resource availability so it cannot be replayed.
+    #[cfg(feature = "flash-read")]
+    pub(super) fn take_flash_read(&mut self) -> Option<bool> {
+        if !matches!(self.screen, Screen::About) {
+            return None;
+        }
+
+        let local = match self.last {
+            Some(Event { key: Key::Zero, edge: Edge::Down }) => true,
+            Some(Event { key: Key::One, edge: Edge::Down }) => false,
+            _ => return None,
+        };
+
+        self.last = None;
+        Some(local)
     }
 
     pub(super) fn ham_mode(&self) -> bool {
@@ -1804,20 +1970,14 @@ impl Panel {
             && self.operation.request(self.bank).enabled
     }
 
-    /// Both VFO profiles can be received by this composition and the selected
-    /// VFO is not CW. A selected CW VFO owns keying, decoding, and break-in
-    /// restoration, so DW parks there. Without the cw feature a CW request is
-    /// disabled and would never settle, so any CW VFO excludes DW.
+    /// Both VFO profiles can be received by this composition and the selected VFO is not CW. A selected CW VFO owns keying, decoding, and break-in restoration, so DW parks there. Without the cw feature a CW request is disabled and would never settle, so any CW VFO excludes DW.
     fn dual_profiles(&self) -> bool {
         !self.operation.cw_selected()
             && (cfg!(feature = "cw")
                 || (!self.operation.vfo_cw(0) && !self.operation.vfo_cw(1)))
     }
 
-    /// Receive request for one DW destination. FM and AM profiles are used
-    /// unchanged. A CW profile becomes narrow baseband without signaling or
-    /// monitor; its beat offset and speaker gate are selected by the RF task.
-    /// RF service, settling checks, and the DW screen all use this request.
+    /// Receive request for one DW destination. FM and AM profiles are used unchanged. A CW profile becomes narrow baseband without signaling or monitor; its beat offset and speaker gate are selected by the RF task. RF service, settling checks, and the DW screen all use this request.
     #[inline(never)]
     fn dual_request(&self, index: usize) -> Request {
         let mut request = self.operation.vfo_request(index);
@@ -1829,16 +1989,13 @@ impl Panel {
         request
     }
 
-    /// DW is currently listening to an unselected CW VFO. The receiver uses
-    /// its pitch with AUTO gain and a gated speaker; the TX context keeps
-    /// pitch zero because the selected VFO is not CW.
+    /// DW is currently listening to an unselected CW VFO. The receiver uses its pitch with AUTO gain and a gated speaker; the TX context keeps pitch zero because the selected VFO is not CW.
     #[cfg(feature = "cw")]
     pub(super) fn dual_cw(&self) -> bool {
         self.dual_active() && self.operation.vfo_cw(self.dual.listening())
     }
 
-    /// DW runs only on the normal VFO screen with carrier SQL available.
-    /// Other modes preserve its session preference but use selected RX.
+    /// DW runs only on the normal VFO screen with carrier SQL available. Other modes preserve its session preference but use selected RX.
     #[inline(never)]
     pub(super) fn dual_active(&self) -> bool {
         let request = self.operation.request(self.bank);
@@ -1860,6 +2017,8 @@ impl Panel {
         self.dual.prepare(self.operation.active, eligible, pinned);
     }
 
+    /// Construct the effective receive request from the current foreground owner. Temporary CW, Dual Watch and Spectrum selections do not modify the stored tuning profile.
+    #[inline(never)]
     pub(super) fn receive_request(&self) -> Request {
         #[cfg(feature = "spectrum")]
         if self.scope.active() {
@@ -1887,8 +2046,7 @@ impl Panel {
 
         #[cfg(feature = "fsk")]
         if matches!(self.screen, Screen::Fsk) {
-            // Preserve the saved profile. The FIFO experiment uses one
-            // narrow FM path without a competing tone event consumer.
+            // Preserve the saved profile. The FIFO experiment uses one narrow FM path without a competing tone event consumer.
             request.enabled &= !request.am;
             request.narrow = true;
             request.rx_signal = 0;
@@ -2006,6 +2164,32 @@ impl Panel {
             return;
         }
 
+        #[cfg(feature = "editor-overlay")]
+        {
+            let id = self.editor_image();
+
+            if !self.editor_window.available(id) {
+                frame.clear();
+
+                let error = self.editor_window.error();
+
+                if error == 0 {
+                    frame.text(2, 15, b"LOADING EDITOR");
+                } else {
+                    frame.text(2, 12, b"EDITOR ERROR");
+                    frame.hex(2, 25, error);
+                    frame.text_size(
+                        2, 58, b"EXIT CANCELS DRAFT", ui::font::Size::Small,
+                    );
+                }
+
+                ui::widgets::number(
+                    frame, 2, 39, id as u32, ui::font::Size::Normal,
+                );
+                return;
+            }
+        }
+
         match self.screen {
             Screen::VoxGraph => {
                 if cfg!(feature = "cw") {
@@ -2118,7 +2302,13 @@ impl Panel {
                         #[cfg(feature = "cw")]
                         if self.operation.cw_selected() {
                             Some({
-                let mut view = self.cw.home_view();
+                let meter_gain = if self.appearance.meter == 3 {
+                    Some(self.cw_controls.gain)
+                } else {
+                    None
+                };
+
+                let mut view = self.cw.home_view(meter_gain);
                 view.breakin = self.cw_controls.breakin;
                 view
             })

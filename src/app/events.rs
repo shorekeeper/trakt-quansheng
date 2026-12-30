@@ -1,8 +1,5 @@
 //! Eight foreground events with FIFO ordering.
-//!
-//! SysTick does not access this queue. Production and consumption both
-//! happen in the foreground, so queue operations need no interrupt mask.
-//! A full queue rejects the newest event and increments a saturating count.
+//! SysTick does not access this queue. Production and consumption both happen in the foreground, so queue operations need no interrupt mask. A full queue rejects the newest event and increments a saturating count.
 
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {

@@ -1,24 +1,8 @@
 //! Live RSSI envelope over time, with no receiver frequency sweep.
-//!
-//! Sixty-four columns retain raw nine-bit observations at no more than one
-//! sample every twenty observed ticks. A full window spans approximately
-//! 1.28 seconds. Samples come from the existing CW receiver; drawing makes
-//! no register reads, retunes, or independent carrier decisions.
-//!
-//! Repeated sample timestamps cannot advance the plot. Unavailable RX or a
-//! gap above one hundred ticks inserts a blank discontinuity. Such gaps are
-//! not joined or presented as measured silence. The plot is cleared on open.
-//!
-//! Vertical limits include the displayed threshold and all retained samples,
-//! with a minimum span of 32 raw counts. A dashed line marks the opening
-//! threshold; the four-count closing hysteresis remains in Controls.
-//! Vertical scaling is a presentation aid, not calibrated RF power.
-//!
-//! Arrows change the selected control immediately in RAM. Menu selects
-//! threshold, RF table choice, or sidetone volume. F selects one/five-count
-//! adjustment for threshold and volume; RF table choice always steps by one.
-//! Exit returns Home. There is no TX admission on this screen.
-//!
+//! Sixty-four columns retain raw nine-bit observations at no more than one sample every twenty observed ticks. A full window spans approximately 1.28 seconds. Samples come from the existing CW receiver; drawing makes no register reads, retunes, or independent carrier decisions.
+//! Repeated sample timestamps cannot advance the plot. Unavailable RX or a gap above one hundred ticks inserts a blank discontinuity. Such gaps are not joined or presented as measured silence. The plot is cleared on open.
+//! Vertical limits include the displayed threshold and all retained samples, with a minimum span of 32 raw counts. A dashed line marks the opening threshold; the four-count closing hysteresis remains in Controls. Vertical scaling is a presentation aid, not calibrated RF power.
+//! Arrows change the selected control immediately in RAM. Menu selects threshold, RF table choice, or sidetone volume. F selects one/five-count adjustment for threshold and volume; RF table choice always steps by one. Exit returns Home. There is no TX admission on this screen.
 //! This object owns 128 sample bytes, not a framebuffer or PCM buffer.
 
 use crate::cw_controls::Controls;

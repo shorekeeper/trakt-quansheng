@@ -1,16 +1,7 @@
 //! Binary reply encoding into caller-owned stable transmission storage.
-//!
-//! Every reply has a twenty-byte header: eight format bytes, then little-endian
-//! payload length, payload CRC32, and observed tick. CRC covers payload only.
-//!
-//! TKFB uses version 1, width 128, height 64, page format 1, and 1024 payload
-//! bytes. TKCH exports schema 9 with sixteen twenty-byte slots, totaling 320
-//! bytes. TKCA uses version 1 and no payload; status 1 means validated/staged,
-//! and status 2 means semantic rejection.
-//!
-//! The endpoint must be idle before encoding and retain the bytes through
-//! drain completion. These functions allocate no packet buffer, access no
-//! peripheral, schedule no retry, and cannot claim application or committed Save.
+//! Every reply has a twenty-byte header: eight format bytes, then little-endian payload length, payload CRC32, and observed tick. CRC covers payload only.
+//! TKFB uses version 1, width 128, height 64, page format 1, and 1024 payload bytes. TKCH exports schema 10 with sixteen twenty-byte slots, totaling 320 bytes. TKCA uses version 1 and no payload; status 1 means validated/staged, and status 2 means semantic rejection.
+//! The endpoint must be idle before encoding and retain the bytes through drain completion. These functions allocate no packet buffer, access no peripheral, schedule no retry, and cannot claim application or committed Save.
 
 use crate::storage::calibration::crc32;
 use crate::ui::Frame;
@@ -59,7 +50,7 @@ pub(crate) fn channels(
     fill: impl FnOnce(&mut [u8]),
 ) {
     fill(&mut bytes[20..340]);
-    header(bytes, [b'T', b'K', b'C', b'H', 9, 16, 20, 0], 320, now);
+    header(bytes, [b'T', b'K', b'C', b'H', 10, 16, 20, 0], 320, now);
 }
 
 pub(crate) const fn acknowledgement(
@@ -94,7 +85,7 @@ const _: () = {
 
     header(
         &mut bytes,
-        [b'T', b'K', b'C', b'H', 9, 16, 20, 0],
+        [b'T', b'K', b'C', b'H', 10, 16, 20, 0],
         320,
         99,
     );

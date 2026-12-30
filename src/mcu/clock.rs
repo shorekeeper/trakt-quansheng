@@ -1,12 +1,6 @@
 //! Nominal HCLK and PCLK from the loader's RCC configuration.
-//!
-//! HSI and HSI-fed PLL are accepted. External and low-speed sources are
-//! rejected because their board frequency is not established here.
-//! Reserved HSI and PLL encodings are errors, not fallback frequencies.
-//!
-//! PLL uses HSI before HSIDIV. AHB division applies after the selected
-//! system source; APB division then produces the USART peripheral clock.
-//! No oscillator, calibration, divider, or Flash timing register is changed.
+//! HSI and HSI-fed PLL are accepted. External and low-speed sources are rejected because their board frequency is not established here. Reserved HSI and PLL encodings are errors, not fallback frequencies.
+//! PLL uses HSI before HSIDIV. AHB division applies after the selected system source; APB division then produces the USART peripheral clock. No oscillator, calibration, divider, or Flash timing register is changed.
 
 use crate::mcu;
 
@@ -95,8 +89,7 @@ pub(crate) const fn decode(
     })
 }
 
-/// Reads the active clock configuration. The application owns RCC and
-/// must not change its clock fields while these reads are in progress.
+/// Reads the active clock configuration. The application owns RCC and must not change its clock fields while these reads are in progress.
 pub(crate) fn inspect() -> Result<Clocks, Error> {
     unsafe {
         decode(

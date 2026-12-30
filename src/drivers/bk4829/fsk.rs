@@ -1,44 +1,11 @@
 //! BK4829 FIFO modem under the existing foreground RX or TX owner.
-//!
-//! The register profile follows armel/uv-k1-k5v3-firmware-custom,
-//! App/driver/bk4829.c SetupAircopy, SendFSKData, and PrepareFSKReceive.
-//! Gogu-Qs/GOGUFW-UV-K1-Messenger App/app/messenger_rf.c provides a
-//! BK4829 reference for event-driven FIFO service and long TX preamble.
-//! Register values are hardware reference data, not imported application code.
-//!
-//! REG_58=00C1 selects the reference nominal 1200-bit/s FSK profile;
-//! REG_72=3065 and REG_70=00C3 retain its oscillator and amplitude codes.
-//! REG_5C=5665 retains the reference hardware CRC configuration. Software
-//! packet admission remains independent. TKF1 statuses use crate::fsk;
-//! TKL1 messages use crate::link. Both validate their complete software CRC,
-//! reserved fields, and framing. REG_5D=4700 selects 72 bytes.
-//! REG_5E=3204 is retained with four-word RX FIFO service.
-//!
-//! REG_59 uses 4068 then 3068 for RX clear/enable with scrambling.
-//! TX uses 80F8 then 00F8 for FIFO clear/release, and 28F8 to start
-//! scrambled transmission with a sixteen-byte preamble and four-byte sync.
-//! Sync registers are explicitly programmed to 85CF and AB45.
-//!
-//! Neither owner writes frequency, bandwidth, PA, LNA, RF-link, or amplifier
-//! controls. RX requires a settled FM receiver with signaling disabled.
-//! TX requires an already admitted transmitter with MIC ADC disabled.
-//! The transmitter retains its original policy, calibration, battery,
-//! cancellation, foreground deadline, and independent SysTick backstop.
-//!
-//! No MCU interrupt is enabled. Each poll consumes at most one event set:
-//! read REG_0C, write zero to REG_02, then read REG_02. TX completion requires
-//! bit 15 of the consumed events, not merely the common pending indicator.
-//! RX uses sync bit one, FIFO bit twelve, and completion bit thirteen.
-//!
-//! Cleanup disables the modem and both generators before restoring the six
-//! passive configuration registers not rebuilt by normal RX initialization.
-//! It never restores an enabled event mask or a live RX/TX command.
-//! The RF owner removes PA before TX cleanup and uses normal RX restoration.
-//!
-//! RX partial collection has a fixed deadline. A foreground service gap
-//! above 100 observed ticks discards and clears the FIFO rather than claiming
-//! continuity. These timers do not measure periods lost under PRIMASK.
-//! Hardware behavior and modulation level require separate radio testing.
+//! The register profile follows armel/uv-k1-k5v3-firmware-custom, App/driver/bk4829.c SetupAircopy, SendFSKData, and PrepareFSKReceive. Gogu-Qs/GOGUFW-UV-K1-Messenger App/app/messenger_rf.c provides a BK4829 reference for event-driven FIFO service and long TX preamble. Register values are hardware reference data, not imported application code.
+//! REG_58=00C1 selects the reference nominal 1200-bit/s FSK profile; REG_72=3065 and REG_70=00C3 retain its oscillator and amplitude codes. REG_5C=5665 retains the reference hardware CRC configuration. Software packet admission remains independent. TKF1 statuses use crate::fsk; TKL1 messages use crate::link. Both validate their complete software CRC, reserved fields, and framing. REG_5D=4700 selects 72 bytes. REG_5E=3204 is retained with four-word RX FIFO service.
+//! REG_59 uses 4068 then 3068 for RX clear/enable with scrambling. TX uses 80F8 then 00F8 for FIFO clear/release, and 28F8 to start scrambled transmission with a sixteen-byte preamble and four-byte sync. Sync registers are explicitly programmed to 85CF and AB45.
+//! Neither owner writes frequency, bandwidth, PA, LNA, RF-link, or amplifier controls. RX requires a settled FM receiver with signaling disabled. TX requires an already admitted transmitter with MIC ADC disabled. The transmitter retains its original policy, calibration, battery, cancellation, foreground deadline, and independent SysTick backstop.
+//! No MCU interrupt is enabled. Each poll consumes at most one event set: read REG_0C, write zero to REG_02, then read REG_02. TX completion requires bit 15 of the consumed events, not merely the common pending indicator. RX uses sync bit one, FIFO bit twelve, and completion bit thirteen.
+//! Cleanup disables the modem and both generators before restoring the six passive configuration registers not rebuilt by normal RX initialization. It never restores an enabled event mask or a live RX/TX command. The RF owner removes PA before TX cleanup and uses normal RX restoration.
+//! RX partial collection has a fixed deadline. A foreground service gap above 100 observed ticks discards and clears the FIFO rather than claiming continuity. These timers do not measure periods lost under PRIMASK. Hardware behavior and modulation level require separate radio testing.
 
 use super::{read, write};
 use crate::app::time::reached;
@@ -162,9 +129,7 @@ impl Rx {
         self.armed
     }
 
-    /// One complete checked Link packet between RF service and application
-    /// observation. The foreground consumes it after each receiver pump.
-    /// TKF1 status packets retain their independent counters and LAST fields.
+    /// One complete checked Link packet between RF service and application observation. The foreground consumes it after each receiver pump. TKF1 status packets retain their independent counters and LAST fields.
     pub(crate) fn take_packet(&mut self) -> Option<crate::link::Packet> {
         self.pending_message.take()
     }
@@ -188,8 +153,7 @@ impl Rx {
         write(0x59, 0x3068);
     }
 
-    /// Requires exclusive settled RX ownership and no tone detector.
-    /// Audio and RF links retain the receiver's normal checked controls.
+    /// Requires exclusive settled RX ownership and no tone detector. Audio and RF links retain the receiver's normal checked controls.
     fn start(&mut self, now: u32) -> Result<(), u32> {
         if read(0x70) != 0 || read(0x58) & 1 != 0
             || read(0x59) & 0x1800 != 0 || read(0x3F) != 0
@@ -217,8 +181,7 @@ impl Rx {
         if self.armed { check_profile(RX_MASK) } else { Ok(()) }
     }
 
-    /// Stop before RF retuning, tone programming, local audio, or TX.
-    /// Observed counters and the last accepted status remain available.
+    /// Stop before RF retuning, tone programming, local audio, or TX. Observed counters and the last accepted status remain available.
     pub(crate) fn stop(&mut self) {
         if !self.armed {
             return;
@@ -265,8 +228,7 @@ impl Rx {
             self.collector.sync(now);
         }
 
-        // Completion takes precedence over the threshold event. A final
-        // event set can contain both; the remaining words are read once.
+        // Completion takes precedence over the threshold event. A final event set can contain both; the remaining words are read once.
         if flags & 0x2000 != 0 {
             let remaining = fsk::WORDS - self.collector.count();
             for _ in 0..remaining {
@@ -287,8 +249,7 @@ impl Rx {
                 } else {
                     match crate::link::decode(&words) {
                         Some(packet) => {
-                            // Application admission and any response are
-                            // separate from hardware packet collection.
+                            // Application admission and any response are separate from hardware packet collection.
                             self.pending_message = Some(packet);
                         }
                         None => {
@@ -335,16 +296,12 @@ pub(crate) struct Tx {
 }
 
 impl Tx {
-    /// The enclosing transmitter already admitted PA and disabled MIC ADC.
-    /// No new policy decision or RF-link write is made by this constructor.
-    /// A start failure is handled by the enclosing RF-off cleanup.
+    /// The enclosing transmitter already admitted PA and disabled MIC ADC. No new policy decision or RF-link write is made by this constructor. A start failure is handled by the enclosing RF-off cleanup.
     pub(crate) fn start(now: u32, status: u8, sequence: u16) -> Self {
         Self::start_words(now, fsk::encode(status, sequence))
     }
 
-    /// Only the FIFO payload differs from a status transmission. Message
-    /// construction already established all fields; the same register
-    /// sequence, preamble, packet length, checks, and deadline remain.
+    /// Only the FIFO payload differs from a status transmission. Message construction already established all fields; the same register sequence, preamble, packet length, checks, and deadline remain.
     pub(crate) fn start_message(now: u32, message: crate::link::Message) -> Self {
         let words = match crate::link::encode(crate::link::Packet::Text(message)) {
             Some(words) => words,
@@ -353,8 +310,7 @@ impl Tx {
         Self::start_words(now, words)
     }
 
-    /// The transmitter already owns admitted RF with MIC ADC disabled.
-    /// An Ack uses exactly the same 72-byte FIFO and register sequence.
+    /// The transmitter already owns admitted RF with MIC ADC disabled. An Ack uses exactly the same 72-byte FIFO and register sequence.
     pub(crate) fn start_ack(now: u32, packet: crate::link::Packet) -> Self {
         assert!(matches!(packet, crate::link::Packet::Ack { .. }));
         let words = match crate::link::encode(packet) {
@@ -384,17 +340,13 @@ impl Tx {
         owner
     }
 
-    /// Called only after the enclosing owner removes PA and RF links.
-    /// Passive settings return to their captured values; no live modem
-    /// command, event mask, generator, or audio unmute is restored.
+    /// Called only after the enclosing owner removes PA and RF links. Passive settings return to their captured values; no live modem command, event mask, generator, or audio unmute is restored.
     pub(crate) fn cancel(&mut self) {
         write(0x50, 0xBB18);
         restore(self.saved);
     }
 
-    /// Setup writes one profile register per pass; Load writes one FIFO
-    /// word per pass. Running consumes at most one hardware event set.
-    /// True means local TX completion only, never remote delivery.
+    /// Setup writes one profile register per pass; Load writes one FIFO word per pass. Running consumes at most one hardware event set. True means local TX completion only, never remote delivery.
     #[inline(never)]
     pub(crate) fn pump(&mut self, now: u32) -> Result<bool, u32> {
         if reached(now, self.deadline) {

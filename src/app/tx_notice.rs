@@ -1,23 +1,8 @@
 //! Expiring TX error presentation, separate from the diagnostic code.
-//!
-//! The transmitter owns the actual last outcome and PTT qualification.
-//! report records only whether that outcome needs a visible notification
-//! and its fixed deadline. Nonzero outcomes are visible for 2000 observed
-//! ticks; zero dismisses the presentation. Reporting is tied to attempt
-//! outcomes, not to held input or repeated screen reads.
-//!
-//! current filters the diagnostic code without changing it. It accepts
-//! the current tick so a temporarily unpumped transmitter cannot freeze
-//! the visible lifetime during another foreground owner's bounded work.
-//! poll permanently retires an expired notification, preventing it from
-//! reappearing when the u32 tick counter eventually wraps.
-//!
-//! Deadlines have the same half-counter-range observation requirement as
-//! other foreground timers. Observed ticks do not account for SysTick
-//! periods lost while interrupts are masked.
-//!
-//! No method changes transmitter phase, release history, RF controls,
-//! sound playback, saved settings, or the diagnostic error field.
+//! The transmitter owns the actual last outcome and PTT qualification. report records only whether that outcome needs a visible notification and its fixed deadline. Nonzero outcomes are visible for 2000 observed ticks; zero dismisses the presentation. Reporting is tied to attempt outcomes, not to held input or repeated screen reads.
+//! current filters the diagnostic code without changing it. It accepts the current tick so a temporarily unpumped transmitter cannot freeze the visible lifetime during another foreground owner's bounded work. poll permanently retires an expired notification, preventing it from reappearing when the u32 tick counter eventually wraps.
+//! Deadlines have the same half-counter-range observation requirement as other foreground timers. Observed ticks do not account for SysTick periods lost while interrupts are masked.
+//! No method changes transmitter phase, release history, RF controls, sound playback, saved settings, or the diagnostic error field.
 
 use super::time::reached;
 

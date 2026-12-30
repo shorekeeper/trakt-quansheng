@@ -1,31 +1,11 @@
 //! Read-only voice-TX amplitude observations from REG_64.
-//!
-//! Sampling occurs only during voice TX, with visualization enabled, at no
-//! more than one read every twenty observed ticks. Setup, local permit,
-//! Roger, and refusal audio are excluded. No gain or RF register is written.
-//! The complete sixteen-bit register value is retained without a new mask.
-//!
-//! Display level is linear over a fixed span of 4096 raw counts after an
-//! eighteen-count display floor. Full display scale is therefore raw 4114.
-//! These are presentation constants, not measured noise, sound pressure,
-//! deviation, microphone gain, or a hardware clipping threshold.
-//! There is no automatic normalization or noise subtraction.
-//!
-//! Attack follows a rising observation immediately. Falling display level
-//! decays by at most twelve units per accepted sample; the peak marker decays
-//! by three. Both use the 0..255 display range, not register units.
-//!
-//! Minimum and maximum are raw extrema within one observed voice-TX run.
-//! They include any startup transient that reaches voice state. They cannot
-//! classify speech or establish a noise floor. History stores sixty-four
-//! display levels, not PCM samples.
-//!
-//! Leaving voice state clears active display levels but retains the last
-//! raw value, extrema, and history. The next voice run resets them before its
-//! first sample. The record remains ninety-six bytes and starts entirely zero.
-//! It has one foreground writer and foreground readers; no ISR accesses it.
+//! Sampling occurs only during voice TX, with visualization enabled, at no more than one read every twenty observed ticks. Setup, local permit, Roger, and refusal audio are excluded. No gain or RF register is written. The complete sixteen-bit register value is retained without a new mask.
+//! Display level is linear over a fixed span of 4096 raw counts after an eighteen-count display floor. Full display scale is therefore raw 4114. These are presentation constants, not measured noise, sound pressure, deviation, microphone gain, or a hardware clipping threshold. There is no automatic normalization or noise subtraction.
+//! Attack follows a rising observation immediately. Falling display level decays by at most twelve units per accepted sample; the peak marker decays by three. Both use the 0..255 display range, not register units.
+//! Minimum and maximum are raw extrema within one observed voice-TX run. They include any startup transient that reaches voice state. They cannot classify speech or establish a noise floor. History stores sixty-four display levels, not PCM samples.
+//! Leaving voice state clears active display levels but retains the last raw value, extrema, and history. The next voice run resets them before its first sample. The record remains ninety-six bytes and starts entirely zero. It has one foreground writer and foreground readers; no ISR accesses it.
 
-use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
+use core::ptr::{addr_of, addr_of_mut};
 
 use super::read;
 
@@ -80,9 +60,7 @@ impl State {
         self.peak = 0;
     }
 
-    /// Accepts one raw observation after the sampling deadline. All state
-    /// transitions are independent of the register transport and are also
-    /// exercised by compiler-evaluated fixtures.
+    /// Accepts one raw observation after the sampling deadline. All state transitions are independent of the register transport and are also exercised by compiler-evaluated fixtures.
     const fn record(&mut self, now: u32, raw: u16) {
         assert!(self.due(now));
 
@@ -141,34 +119,67 @@ pub(crate) struct View {
     pub(crate) history: [u8; 64],
 }
 
+/// The foreground observation task owns the only mutable access to the meter record. Screen composition finishes before observation begins. No interrupt, DMA channel, or independent task accesses this storage.
+/// The exclusive borrow lasts only for this call. The BK4829 transport does not call back into the meter. Ordinary SRAM accesses are sufficient because the record is not a peripheral or concurrent publication buffer.
+/// An inactive pass examines only the active flag. A pending measurement checks its deadline before accessing REG_64. History remains in place throughout sampling, including passes which produce no observation.
 #[inline(never)]
 pub(crate) fn sample(now: u32, voice_active: bool) {
-    let mut state = unsafe { read_volatile(addr_of!(TRAKT_TX_METER)) };
+    let state = unsafe { &mut *addr_of_mut!(TRAKT_TX_METER) };
 
     if !voice_active {
         if state.active != 0 {
             state.stop();
-            unsafe {
-                write_volatile(addr_of_mut!(TRAKT_TX_METER), state);
-            }
         }
         return;
     }
 
-    if !state.due(now) {
-        return;
-    }
-
-    state.record(now, read(0x64));
-
-    unsafe {
-        write_volatile(addr_of_mut!(TRAKT_TX_METER), state);
+    if state.due(now) {
+        state.record(now, read(0x64));
     }
 }
 
+const _: () = {
+    // Stopping clears live levels without discarding the completed run. The first observation of another run starts independent extrema and history, regardless of the preceding sampling deadline.
+    let mut retained = State::empty();
+    retained.record(100, 4114);
+    retained.record(120, 18);
+
+    let previous = retained;
+    retained.stop();
+
+    assert!(retained.active == 0);
+    assert!(retained.level == 0 && retained.peak == 0);
+    assert!(retained.raw == previous.raw);
+    assert!(retained.index == previous.index);
+    assert!(retained.count == previous.count);
+    assert!(retained.minimum == previous.minimum);
+    assert!(retained.maximum == previous.maximum);
+
+    let mut position = 0;
+    while position < retained.history.len() {
+        assert!(retained.history[position] == previous.history[position]);
+        position += 1;
+    }
+
+    assert!(retained.due(121));
+    retained.record(121, 1042);
+
+    assert!(retained.active == 1);
+    assert!(retained.count == 1 && retained.index == 1);
+    assert!(retained.minimum == 1042 && retained.maximum == 1042);
+    assert!(retained.history[0] == 63);
+
+    position = 1;
+    while position < retained.history.len() {
+        assert!(retained.history[position] == 0);
+        position += 1;
+    }
+};
+
+/// Construct a detached display projection from the foreground-owned SRAM record. No reference escapes into the framebuffer or Presenter. The next observation can mutate the record after this call returns.
 #[inline(never)]
 pub(crate) fn view() -> View {
-    let state = unsafe { read_volatile(addr_of!(TRAKT_TX_METER)) };
+    let state = unsafe { &*addr_of!(TRAKT_TX_METER) };
 
     View {
         active: state.active != 0,

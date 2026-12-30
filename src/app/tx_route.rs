@@ -1,20 +1,7 @@
 //! Detached VFO transmit-route editor.
-//!
-//! Mode, offset, and split candidates remain local until Apply.
-//! A value field accepts the sixth kHz digit automatically after route
-//! validation. This closes the field, not the complete draft. F removes the
-//! last digit; a digit after six rejected digits starts a fresh candidate.
-//! EXIT discards the current field, then the entire draft.
-//! MENU repeats never cycle modes, accept values, or apply the draft.
-//!
-//! Offsets are positive ten-hertz values represented by Tx; this editor's
-//! numeric input uses whole kHz. Existing finer values survive if not edited.
-//! Apply checks the effective TX frequency against the captured RX frequency.
-//! RX-only deliberately resolves to no TX frequency.
-//!
-//! The panel keeps its original requested RX state but masks receiver
-//! admission while this screen is open. Closing the editor resumes ordinary
-//! receive dispatch. This module never accesses RF or writes storage.
+//! Mode, offset, and split candidates remain local until Apply. The value field accepts eight digits at ten-hertz precision. Menu may explicitly confirm six or seven digits with zero-filled remaining positions. Route validation precedes field acceptance. F removes one digit; a digit after a rejected full field restarts the candidate. EXIT discards the current field, then the entire draft. MENU repeats never cycle modes, accept values, or apply the draft.
+//! Offsets and split frequencies use integer hertz on a ten-hertz grid. Entry and display retain the complete precision of the route word. Apply checks the effective TX frequency against the captured RX frequency. RX-only deliberately resolves to no TX frequency.
+//! The panel keeps its original requested RX state but masks receiver admission while this screen is open. Closing the editor resumes ordinary receive dispatch. This module never accesses RF or writes storage.
 
 use crate::drivers::keyboard::{Edge, Event, Key};
 use crate::profile::{Band, Tx};
@@ -76,10 +63,18 @@ impl Editor {
         }
     }
 
-    /// Resolve the candidate through the existing TX route rules. Automatic
-    /// field completion cannot use receive-only extensions as TX frequencies.
+    /// Resolve the candidate through the existing TX route rules. Automatic field completion cannot use receive-only extensions as TX frequencies.
     const fn accept_value(&mut self) -> Option<Effect> {
-        let value = self.input * 1000;
+        let value = match crate::frequency_entry::hertz(
+            self.input, self.digits, false,
+        ) {
+            Some(value) => value,
+            None => {
+                self.invalid = true;
+                return Some(Effect::Refuse);
+            }
+        };
+
         let candidate = match self.mode {
             1 => Tx::Plus(value),
             2 => Tx::Minus(value),
@@ -90,7 +85,7 @@ impl Editor {
             }
         };
 
-        if self.digits != 6 || candidate.frequency(self.receive).is_err() {
+        if candidate.frequency(self.receive).is_err() {
             self.invalid = true;
             return Some(Effect::Refuse);
         }
@@ -105,7 +100,8 @@ impl Editor {
         None
     }
 
-    // Detached route editing has one runtime entry shared by its callers.
+    // Both VFO and channel drafts use this input entry. The caller retains route state and applies only an explicitly confirmed checked effect.
+    #[link_section = ".text.trakt_editor_route_key"]
     #[inline(never)]
     pub(super) const fn key(&mut self, event: Event) -> Option<Effect> {
         if !matches!(event.edge, Edge::Down | Edge::Repeat) {
@@ -128,13 +124,17 @@ impl Editor {
             self.invalid = false;
 
             if let Some(value) = digit(event.key) {
-                if self.digits == 6 {
+                let maximum = crate::frequency_entry::count(false);
+
+                if self.digits == maximum {
                     self.input = 0;
                     self.digits = 0;
                 }
+
                 self.input = self.input * 10 + value as u32;
                 self.digits += 1;
-                if self.digits == 6 {
+
+                if self.digits == maximum {
                     return self.accept_value();
                 }
             } else if matches!(event.key, Key::F) {
@@ -179,18 +179,12 @@ impl Editor {
         None
     }
 
-    fn preview(&self) -> [u8; 7] {
-        let mut text = [b'-', b'-', b'-', b'.', b'-', b'-', b'-'];
-        let mut value = self.input;
-        for index in (0..self.digits).rev() {
-            let position = if index < 3 { index } else { index + 1 };
-            text[position] = b'0' + (value % 10) as u8;
-            value /= 10;
-        }
-        text
+    fn preview(&self) -> [u8; 10] {
+        crate::frequency_entry::preview(self.input, self.digits, false)
     }
 
-    // VFO and channel drafts share one route renderer.
+    // The route renderer borrows its draft and the resident framebuffer. Frequency checks are projections and cannot apply a route.
+    #[link_section = ".text.trakt_editor_route_render"]
     #[inline(never)]
     pub(super) fn render(&self, frame: &mut Frame) {
         frame.clear();
@@ -199,11 +193,11 @@ impl Editor {
 
         if self.editing {
             frame.text_size(2, 12, if self.mode == 3 {
-                b"TX FREQUENCY / SIX KHZ DIGITS"
+                b"TX FREQUENCY / MHZ"
             } else {
-                b"OFFSET / SIX KHZ DIGITS"
+                b"OFFSET / MHZ"
             }, Size::Small);
-            frame.text_size(10, 24, &self.preview(), Size::Large);
+            frame.text_size(4, 24, &self.preview(), Size::Large);
             frame.text_size(2, 46, if self.invalid {
                 if self.digits < 6 {
                     b"REFUSE: SIX DIGITS REQUIRED"
@@ -211,9 +205,11 @@ impl Editor {
                     b"REFUSE: TX VALUE OR RANGE"
                 }
             } else {
-                b"SIX KHZ DIGITS / AUTO ACCEPT"
+                crate::frequency_entry::hint(false)
             }, Size::Small);
-            frame.text_size(2, 58, if self.invalid && self.digits == 6 {
+            frame.text_size(2, 58, if self.invalid
+                && self.digits == crate::frequency_entry::count(false)
+            {
                 b"F DELETE / DIGIT RESTART / EXIT"
             } else {
                 b"F DELETE / EXIT CANCEL"
@@ -281,6 +277,8 @@ const _: () = {
         assert!(editor.key(press(digits[index])).is_none());
         index += 1;
     }
+    assert!(editor.editing);
+    assert!(editor.key(press(Key::Menu)).is_none());
     assert!(!editor.editing && editor.offset == 600_000);
     editor.selected = 2;
     assert!(matches!(editor.key(press(Key::Menu)), Some(Effect::Apply(Tx::Minus(600_000)))));
@@ -315,6 +313,8 @@ const _: () = {
         }
         index += 1;
     }
+    assert!(offset.editing);
+    assert!(offset.key(press(Key::Menu)).is_none());
     assert!(!offset.editing && offset.offset == 4000);
     assert!(matches!(offset.route(), Tx::Plus(4000)));
     offset.selected = 2;
@@ -327,13 +327,13 @@ const _: () = {
     split.selected = 1;
     assert!(split.key(press(Key::Menu)).is_none());
     let digits = [
-        Key::Five, Key::Zero, Key::Zero,
-        Key::Zero, Key::Zero, Key::Zero,
+        Key::Five, Key::Zero, Key::Zero, Key::Zero,
+        Key::Zero, Key::Zero, Key::Zero, Key::Zero,
     ];
     index = 0;
     while index < digits.len() {
         let effect = split.key(press(digits[index]));
-        if index == 5 {
+        if index == 7 {
             assert!(matches!(effect, Some(Effect::Refuse)));
         } else {
             assert!(effect.is_none());

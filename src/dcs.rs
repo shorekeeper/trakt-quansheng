@@ -1,21 +1,8 @@
 //! Checked DCS selections and a hardware-clocked 23-bit transmit word.
-//!
-//! Codes use three octal digits. The catalog contains the 104 codes used
-//! by the board reference port; these are numeric codes, not menu indices.
-//! The host channel tool reads this catalog as data to avoid a second list.
-//!
-//! A stored sixteen-bit selection has bit 15 set for DCS, bit 14 for
-//! inverted polarity, and the nine-bit octal code in bits 8..0.
-//! Bits 13..9 must be zero. This namespace is disjoint from CTCSS values.
-//!
-//! The normal word contains twelve low data bits: 0800 OR the code.
-//! Eleven high check bits are obtained by polynomial division using C75.
-//! Inversion complements exactly twenty-three bits. It is not a second
-//! independent hardware-polarity setting.
-//!
-//! Only a complete word is supplied to the chip. Foreground does not time
-//! individual symbols. These checks do not establish RF deviation or
-//! interoperability; normal and inverted operation need receiver testing.
+//! Codes use three octal digits. The catalog contains the 104 codes used by the board reference port; these are numeric codes, not menu indices. The host channel tool reads this catalog as data to avoid a second list.
+//! A stored sixteen-bit selection has bit 15 set for DCS, bit 14 for inverted polarity, and the nine-bit octal code in bits 8..0. Bits 13..9 must be zero. This namespace is disjoint from CTCSS values.
+//! The normal word contains twelve low data bits: 0800 OR the code. Eleven high check bits are obtained by polynomial division using C75. Inversion complements exactly twenty-three bits. It is not a second independent hardware-polarity setting.
+//! Only a complete word is supplied to the chip. Foreground does not time individual symbols. These checks do not establish RF deviation or interoperability; normal and inverted operation need receiver testing.
 
 const CODES: [u16; 104] = [
     0o023, 0o025, 0o026, 0o031, 0o032, 0o036, 0o043, 0o047,

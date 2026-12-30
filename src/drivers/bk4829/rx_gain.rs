@@ -1,23 +1,8 @@
 //! CW receive AGC table selection for this BK4829 board profile.
-//!
-//! The reference port's bk4819-regs.h describes REG_7E bit 15 as fixed
-//! versus automatic AGC and bits 14..12 as the fixed table index. The five
-//! established Trakt table words remain unchanged: index -1 uses REG_14,
-//! and indices 0..3 use REG_10..13. Menu FIX 1..5 selects those entries.
-//! Labels describe table positions, not measured gain or attenuation.
-//!
-//! Automatic uses the established REG_7E=302E preset. Fixed choices modify
-//! only its upper mode/index nibble; the low DC-filter fields remain 02E.
-//! No table word, LNA GPIO, PA, RX link, bandwidth, or frequency is changed.
-//!
-//! Configure runs only inside the receiver's muted tune path. The receiver
-//! checks the resulting word with its ordinary readback checkpoints. Normal
-//! voice reception and muted TX carrier acquisition select AUTO.
-//! The transmitter still captures and restores REG_7E independently.
-//!
-//! Manual gain changes affect raw RSSI. Decoder thresholds must be chosen
-//! at the selected gain. An RF attempt must collect new carrier observations
-//! in AUTO before admitting PA; a reduced-gain observation is insufficient.
+//! The reference port's bk4819-regs.h describes REG_7E bit 15 as fixed versus automatic AGC and bits 14..12 as the fixed table index. The five established Trakt table words remain unchanged: index -1 uses REG_14, and indices 0..3 use REG_10..13. Menu FIX 1..5 selects those entries. Labels describe table positions, not measured gain or attenuation.
+//! Automatic uses the established REG_7E=302E preset. Fixed choices modify only its upper mode/index nibble; the low DC-filter fields remain 02E. No table word, LNA GPIO, PA, RX link, bandwidth, or frequency is changed.
+//! Configure runs only inside the receiver's muted tune path. The receiver checks the resulting word with its ordinary readback checkpoints. Normal voice reception and muted TX carrier acquisition select AUTO. The transmitter still captures and restores REG_7E independently.
+//! Manual gain changes affect raw RSSI. Decoder thresholds must be chosen at the selected gain. An RF attempt must collect new carrier observations in AUTO before admitting PA; a reduced-gain observation is insufficient.
 
 use super::{read, write};
 

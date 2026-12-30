@@ -1,36 +1,9 @@
 //! Board-specific FM/AM reception, carrier SQL, and signaling audio admission.
-//!
-//! RX admits 50..<630 MHz and 840..1300 MHz. Both upper intervals use the
-//! board path selected above 280 MHz. Register programming does not establish
-//! sensitivity or frequency lock. Retuning mutes the
-//! amplifier, disables RF links, releases both LNA outputs, writes frequency,
-//! bandwidth, correction, and signaling, then selects exactly one RX path.
-//! A fifty-tick settling interval follows; no frequency-lock bit is assumed.
-//!
-//! Initialization applies one preset per foreground pass. Frequency words use
-//! ten-hertz units. Volume and DAC codes come from validated calibration;
-//! REG_48 adds no Gain-1 attenuation. This output setting does not modify
-//! microphone gain or transmit modulation.
-//!
-//! RSSI is sampled every twenty ticks, or every five ticks in CW. Noise and
-//! glitch retain their twenty-tick cadence. CW supplies a separate qualified
-//! RSSI envelope to its decoder and optional speaker gate. The ordinary
-//! carrier SQL remains independent and retains its admission role.
-//! FM carrier SQL uses the complete factory threshold row. CTCSS/DCS
-//! has an independent gate: a mismatch can mute audio without hiding carrier.
-//! AM uses its separate software RSSI scale and ignores saved CTCSS/DCS.
-//! The request's modulation selects thresholds before this owner is pumped.
-//! Noise and glitch remain raw observations, not AM squelch conditions.
-//! Mode changes retune with fresh histories even when frequency is unchanged.
-//! Monitor bypasses both audio conditions; SQL zero bypasses carrier SQL only.
-//!
-//! PTT/Spectrum suppress speaker audio. During selected-VFO PTT qualification,
-//! keep_carrier lets SQL continue under that mute. No receive event, tone
-//! match, or audio bypass can authorize transmission.
-//!
-//! The receiver alone owns its RF transitions while pumped. Readback failure
-//! parks the chip and requires an explicit off/on request. PA control remains
-//! zero. Register retention is checked, not inferred as proof of RF performance.
+//! RX admits 50..<630 MHz and 840..1300 MHz. Both upper intervals use the board path selected above 280 MHz. Register programming does not establish sensitivity or frequency lock. Retuning mutes the amplifier, disables RF links, releases both LNA outputs, writes frequency, bandwidth, correction, and signaling, then selects exactly one RX path. A fifty-tick settling interval follows; no frequency-lock bit is assumed.
+//! Initialization applies one preset per foreground pass. Frequency words use ten-hertz units. Volume and DAC codes come from validated calibration; REG_48 adds no Gain-1 attenuation. This output setting does not modify microphone gain or transmit modulation.
+//! RSSI is sampled every twenty ticks, or every five ticks in CW. Noise and glitch retain their twenty-tick cadence. CW supplies a separate qualified RSSI envelope to its decoder and optional speaker gate. The ordinary carrier SQL remains independent and retains its admission role. FM carrier SQL uses the complete factory threshold row. CTCSS/DCS has an independent gate: a mismatch can mute audio without hiding carrier. AM uses its separate software RSSI scale and ignores saved CTCSS/DCS. The request's modulation selects thresholds before this owner is pumped. Noise and glitch remain raw observations, not AM squelch conditions. Mode changes retune with fresh histories even when frequency is unchanged. Monitor bypasses both audio conditions; SQL zero bypasses carrier SQL only.
+//! PTT/Spectrum suppress speaker audio. During selected-VFO PTT qualification, keep_carrier lets SQL continue under that mute. No receive event, tone match, or audio bypass can authorize transmission.
+//! The receiver alone owns its RF transitions while pumped. Readback failure parks the chip and requires an explicit off/on request. PA control remains zero. Register retention is checked, not inferred as proof of RF performance.
 
 
 
@@ -53,10 +26,7 @@ impl Band {
     }
 }
 
-/// Board-specific analog presets from the BK4829 reference port.
-/// FM demodulation values are not interchangeable with the BK4819 profile.
-/// Tone generation, DTMF, VOX, companding, and RF events start disabled.
-/// The tune path subsequently enables only requested CTCSS detector events.
+/// Board-specific analog presets from the BK4829 reference port. FM demodulation values are not interchangeable with the BK4819 profile. Tone generation, DTMF, VOX, companding, and RF events start disabled. The tune path subsequently enables only requested CTCSS detector events.
 const PRESETS: [(u8, u16); 34] = [
     (0x10, 0x0318), (0x11, 0x033A), (0x12, 0x03DB),
     (0x13, 0x03DF), (0x14, 0x0210), (0x49, 0x2AB2),
@@ -72,12 +42,7 @@ const PRESETS: [(u8, u16); 34] = [
     (0x3F, 0x0000),
 ];
 
-/// REG_48 follows the BK4829 reference port's field layout:
-/// bits 11:10 select additional attenuation, bits 9:4 contain the six-bit
-/// volume code, and bits 3:0 contain the four-bit DAC code. The established
-/// upper nibble is retained. Gain-1 is zero, with no added attenuation.
-/// Local tone playback owns its separate gain setting and restores this
-/// register before the ordinary receive tune path resumes.
+/// REG_48 follows the BK4829 reference port's field layout: bits 11:10 select additional attenuation, bits 9:4 contain the six-bit volume code, and bits 3:0 contain the four-bit DAC code. The established upper nibble is retained. Gain-1 is zero, with no added attenuation. Local tone playback owns its separate gain setting and restores this register before the ordinary receive tune path resumes.
 const fn audio_gain(volume: u8, dac: u8) -> u16 {
     assert!(volume < 64 && dac < 16);
     0xB000 | ((volume as u16) << 4) | dac as u16
@@ -159,6 +124,8 @@ pub(crate) struct View {
     pub(crate) rx_signal: u16,
     pub(crate) tone_debug: [u16; 4],
     pub(crate) sample_number: u32,
+    #[cfg(feature = "ptt-id")]
+    pub(crate) last_id: u16,
 }
 
 #[repr(C)]
@@ -241,6 +208,10 @@ pub(crate) struct Receiver {
     tone: super::rx_signal::Gate,
     ptt: bool,
     glitch: u32,
+    #[cfg(feature = "ptt-id")]
+    identification: super::identification::Modem,
+    #[cfg(feature = "ptt-id")]
+    id_requested: bool,
     #[cfg(feature = "fsk")]
     fsk_enabled: bool,
     #[cfg(feature = "fsk")]
@@ -264,8 +235,7 @@ pub(crate) struct Receiver {
 }
 
 impl Receiver {
-    /// One foreground receiver shares the already initialized RF transport.
-    /// It is constructed off and performs no register access here.
+    /// One foreground receiver shares the already initialized RF transport. It is constructed off and performs no register access here.
     pub(crate) fn new() -> Self {
         Self {
             phase: Phase::Off,
@@ -297,6 +267,10 @@ impl Receiver {
             tone: super::rx_signal::Gate::new(),
             ptt: false,
             glitch: 0,
+            #[cfg(feature = "ptt-id")]
+            identification: super::identification::Modem::new(),
+            #[cfg(feature = "ptt-id")]
+            id_requested: false,
             #[cfg(feature = "fsk")]
             fsk_enabled: false,
             #[cfg(feature = "fsk")]
@@ -320,11 +294,7 @@ impl Receiver {
         }
     }
 
-    /// Zero selects ordinary reception. Nonzero selects a checked CW
-    /// beat-frequency offset. gated selects only speaker admission; the
-    /// independent carrier SQL still governs ordinary TX admission.
-    /// This setter performs no register access. RF profile transitions
-    /// occur while muted inside tune or park.
+    /// Zero selects ordinary reception. Nonzero selects a checked CW beat-frequency offset. gated selects only speaker admission; the independent carrier SQL still governs ordinary TX admission. This setter performs no register access. RF profile transitions occur while muted inside tune or park.
     #[cfg(feature = "cw")]
     pub(crate) fn cw_select(&mut self, pitch: u16, gated: bool) {
         assert!(pitch == 0 || crate::cw::valid_pitch(pitch));
@@ -332,9 +302,7 @@ impl Receiver {
         self.cw_gated = gated;
     }
 
-    /// Operational CW observation, not the carrier-admission gate. No chip
-    /// read occurs here. Off, unsettled, failed, and input-muted reception
-    /// cannot supply decoder observations.
+    /// Operational CW observation, not the carrier-admission gate. No chip read occurs here. Off, unsettled, failed, and input-muted reception cannot supply decoder observations.
     #[cfg(feature = "cw")]
     pub(crate) fn cw_sample(&self) -> Option<(u32, bool)> {
         if self.cw_active() && matches!(self.phase, Phase::Receive) && !self.ptt {
@@ -344,8 +312,7 @@ impl Receiver {
         }
     }
 
-    /// Read-only projection of the current CW receiver observations.
-    /// Unsettled or input-muted reception has no diagnostic sample.
+    /// Read-only projection of the current CW receiver observations. Unsettled or input-muted reception has no diagnostic sample.
     #[cfg(feature = "cw-debug")]
     pub(crate) fn cw_probe(&self) -> Option<crate::cw_decode::Probe> {
         self.cw_sample()?;
@@ -356,9 +323,7 @@ impl Receiver {
         ))
     }
 
-    /// Selection only. Gain transitions occur muted through tune; changing
-    /// the decoder threshold drops its partial envelope but does not rewrite
-    /// the independent carrier-SQL thresholds or retune the synthesizer.
+    /// Selection only. Gain transitions occur muted through tune; changing the decoder threshold drops its partial envelope but does not rewrite the independent carrier-SQL thresholds or retune the synthesizer.
     #[cfg(feature = "cw")]
     pub(crate) fn cw_options(&mut self, threshold: u16, gain: u8) {
         assert!(threshold >= 1 && threshold <= 511 && gain < 6);
@@ -370,19 +335,9 @@ impl Receiver {
     }
 
     /// Return observation validity and conservative CW carrier occupancy.
-    ///
-    /// Validity requires the completed normal RX settle/readback path,
-    /// the selected CW pitch, AUTO gain, and an RSSI sample no older than
-    /// twenty observed ticks. This getter reads no peripheral.
-    ///
-    /// Occupancy combines established carrier SQL with an immediate RSSI
-    /// comparison against that detector's closing threshold. Using the
-    /// lower hysteresis threshold avoids waiting for its opening timer
-    /// before rejecting an already visible carrier.
-    ///
-    /// The independent user-adjusted decoder threshold does not participate.
-    /// A reduced-gain or stale sample cannot establish channel vacancy.
-    /// These observations do not predict activity after PA admission.
+    /// Validity requires the completed normal RX settle/readback path, the selected CW pitch, AUTO gain, and an RSSI sample no older than twenty observed ticks. This getter reads no peripheral.
+    /// Occupancy combines established carrier SQL with an immediate RSSI comparison against that detector's closing threshold. Using the lower hysteresis threshold avoids waiting for its opening timer before rejecting an already visible carrier.
+    /// The independent user-adjusted decoder threshold does not participate. A reduced-gain or stale sample cannot establish channel vacancy. These observations do not predict activity after PA admission.
     #[cfg(feature = "cw")]
     pub(crate) fn cw_admission(&self, now: u32) -> (bool, bool) {
         let valid = matches!(self.phase, Phase::Receive)
@@ -422,11 +377,7 @@ impl Receiver {
         Ok(self.frequency)
     }
 
-    /// NR7Y's BK4829 CW receive path uses AF_BASEBAND2 (selector five),
-    /// REG_3D zero, and RX AF filtering 0500. Normal FM coefficient pairs
-    /// and the existing narrow RF preset remain in use. No PCM is read.
-    /// Preserve REG_3D because ordinary Trakt presets do not rebuild it.
-    /// The caller has already muted audio and stopped RF links.
+    /// NR7Y's BK4829 CW receive path uses AF_BASEBAND2 (selector five), REG_3D zero, and RX AF filtering 0500. Normal FM coefficient pairs and the existing narrow RF preset remain in use. No PCM is read. Preserve REG_3D because ordinary Trakt presets do not rebuild it. The caller has already muted audio and stopped RF links.
     #[cfg(feature = "cw")]
     fn cw_configure(&mut self) {
         if self.cw_pitch != 0 {
@@ -448,9 +399,7 @@ impl Receiver {
         }
     }
 
-    /// Select the optional FIFO listener without accessing the chip.
-    /// Application dispatch sets this before RF service. Actual setup and
-    /// cleanup remain inside pump, tune, and park under receiver ownership.
+    /// Select the optional FIFO listener without accessing the chip. Application dispatch sets this before RF service. Actual setup and cleanup remain inside pump, tune, and park under receiver ownership.
     #[cfg(feature = "fsk")]
     pub(crate) fn fsk_enabled(&mut self, enabled: bool) {
         self.fsk_enabled = enabled;
@@ -461,23 +410,19 @@ impl Receiver {
         self.fsk.view()
     }
 
-    /// Consume one checked Link packet after foreground RF service. This
-    /// performs no hardware access and grants no transmit or save permission.
+    /// Consume one checked Link packet after foreground RF service. This performs no hardware access and grants no transmit or save permission.
     #[cfg(feature = "fsk")]
     pub(crate) fn take_link_packet(&mut self) -> Option<crate::link::Packet> {
         self.fsk.take_packet()
     }
 
-    /// The foreground must stop calling pump while TX owns the transport.
-    /// Returning to RX starts a complete profile initialization from Off.
+    /// The foreground must stop calling pump while TX owns the transport. Returning to RX starts a complete profile initialization from Off.
     pub(crate) fn suspend_for_tx(&mut self) {
         self.park();
         self.phase = Phase::Off;
     }
 
-    /// Local feedback parks the links but retains the calibrated receiver
-    /// object. Restore through the normal tune path, including its settling
-    /// delay and fresh SQL history. No preset reset or PA admission occurs.
+    /// Local feedback parks the links but retains the calibrated receiver object. Restore through the normal tune path, including its settling delay and fresh SQL history. No preset reset or PA admission occurs.
     pub(crate) fn resume_after_feedback(&mut self, now: u32) -> Result<(), u32> {
         if self.calibration.is_none() {
             return Err(0x7505);
@@ -486,19 +431,9 @@ impl Receiver {
         self.tune(now)
     }
 
-    /// Restore an unchanged CW receiver after verified transmitter cleanup.
-    /// The caller owns parked RF and has stopped pumping the transmitter.
-    ///
-    /// TX changes frequency, links, PA, audio routing, and a small register
-    /// subset. Its cleanup restores the captured voice-audio registers.
-    /// The existing tune path rebuilds frequency, correction, bandwidth,
-    /// demodulation, CW AF filters, signaling, LNA, and RX links. The complete
-    /// preset table is not replayed and REG_00 is not reset.
-    ///
-    /// Reuse requires an exact saved profile, selected pitch, valid retained
-    /// calibration, and Off phase. Other cases use ordinary full startup.
-    /// The established fifty-tick settle and subsequent readback remain.
-    /// SQL and decoder-envelope histories are reset by tune, not inherited.
+    /// Restore an unchanged CW receiver after verified transmitter cleanup. The caller owns parked RF and has stopped pumping the transmitter.
+    /// TX changes frequency, links, PA, audio routing, and a small register subset. Its cleanup restores the captured voice-audio registers. The existing tune path rebuilds frequency, correction, bandwidth, demodulation, CW AF filters, signaling, LNA, and RX links. The complete preset table is not replayed and REG_00 is not reset.
+    /// Reuse requires an exact saved profile, selected pitch, valid retained calibration, and Off phase. Other cases use ordinary full startup. The established fifty-tick settle and subsequent readback remain. SQL and decoder-envelope histories are reset by tune, not inherited.
     #[cfg(feature = "cw")]
     pub(crate) fn resume_cw(&mut self, now: u32, request: Request) {
         if matches!(self.phase, Phase::Off)
@@ -517,18 +452,14 @@ impl Receiver {
         }
     }
 
-    /// Selection performs no chip access. Zero disables operational VOX.
-    /// Actual configuration runs inside the muted tune sequence.
+    /// Selection performs no chip access. Zero disables operational VOX. Actual configuration runs inside the muted tune sequence.
     pub(crate) fn vox_select(&mut self, threshold: u16) {
         assert!(threshold <= 2047);
         // CW images retain no comparator owner, including during FM RX.
         self.vox_requested = if cfg!(feature = "cw") { 0 } else { threshold };
     }
 
-    /// Selected-profile matching belongs to the detached TX Context.
-    /// This projection additionally requires fresh settled FM metrics.
-    /// Immediate occupancy uses all three closing conditions, not RSSI
-    /// alone and not the independent VOX or signaling-audio latch.
+    /// Selected-profile matching belongs to the detached TX Context. This projection additionally requires fresh settled FM metrics. Immediate occupancy uses all three closing conditions, not RSSI alone and not the independent VOX or signaling-audio latch.
     pub(crate) fn vox_admission(&self, now: u32) -> (bool, bool) {
         let valid = matches!(self.phase, Phase::Receive)
             && !self.am && !self.cw_active()
@@ -557,9 +488,7 @@ impl Receiver {
         matches!(self.phase, Phase::Program | Phase::Settle | Phase::Receive)
     }
 
-    /// Construct the operational snapshot at one shared runtime boundary.
-    /// This copies cached state only: no register read or RF transition.
-    /// The caller owns the returned value; no receiver borrow is retained.
+    /// Construct the operational snapshot at one shared runtime boundary. This copies cached state only: no register read or RF transition. The caller owns the returned value; no receiver borrow is retained.
     #[inline(never)]
     pub(crate) fn view(&self) -> View {
         View {
@@ -577,10 +506,20 @@ impl Receiver {
             tone_debug: self.tone.diagnostic(),
             glitch: self.glitch,
             sample_number: self.samples,
+            #[cfg(feature = "ptt-id")]
+            last_id: self.identification.last_id(),
         }
     }
 
+    /// Selection is detached from hardware programming. The settled FM receiver independently excludes signaling, monitor and CW ownership.
+    #[cfg(feature = "ptt-id")]
+    pub(crate) fn id_select(&mut self, enabled: bool) {
+        self.id_requested = enabled;
+    }
+
     fn park(&mut self) {
+        #[cfg(feature = "ptt-id")]
+        self.identification.stop();
         self.vox.stop();
         #[cfg(feature = "fsk")]
         self.fsk.stop();
@@ -645,6 +584,9 @@ impl Receiver {
     }
 
     fn tune(&mut self, now: u32) -> Result<(), u32> {
+        #[cfg(feature = "ptt-id")]
+        self.identification.stop();
+
         self.vox.stop();
         #[cfg(feature = "fsk")]
         self.fsk.stop();
@@ -760,17 +702,24 @@ impl Receiver {
             super::rx_signal::check(self.rx_signal, self.vox_mask())?;
         }
 
+        #[cfg(feature = "ptt-id")]
+        if self.identification.active() {
+            if self.rx_signal != 0 || self.am || self.cw_active()
+                || self.vox.active()
+            {
+                return Err(0x7810);
+            }
+
+            return self.identification.check_rx();
+        }
+
         #[cfg(not(feature = "fsk"))]
         super::rx_signal::check(self.rx_signal, self.vox_mask())?;
 
         Ok(())
     }
 
-    /// Call once per observed tick after processing keys.
-    /// PTT suppresses audio but never changes RX links to a TX state.
-    /// keep_carrier is used only for muted selected-VFO PTT qualification:
-    /// SQL history continues while the final audio gate still receives PTT.
-    /// It neither bypasses SQL nor treats a decoded tone as channel vacancy.
+    /// Call once per observed tick after processing keys. PTT suppresses audio but never changes RX links to a TX state. keep_carrier is used only for muted selected-VFO PTT qualification: SQL history continues while the final audio gate still receives PTT. It neither bypasses SQL nor treats a decoded tone as channel vacancy.
     #[inline(never)]
     pub(crate) fn pump(
         &mut self,
@@ -781,8 +730,7 @@ impl Receiver {
         ptt: bool,
         keep_carrier: bool,
     ) {
-        // Normalize operational signaling, not the saved profile. An AM
-        // request cannot accidentally retain a tone-controlled audio gate.
+        // Normalize operational signaling, not the saved profile. An AM request cannot accidentally retain a tone-controlled audio gate.
         let mut request = request;
         if request.am {
             request.rx_signal = 0;
@@ -790,18 +738,9 @@ impl Receiver {
 
         #[cfg(feature = "cw")]
         let thresholds = if self.cw_requested != 0 {
-            // CW bypasses FM noise/glitch classification. Retaining only
-            // the factory FM RSSI pair would make that composite detector
-            // more permissive than its calibrated six-column definition.
-            //
-            // Use the existing explicit AM RSSI scale for carrier admission:
-            // SQL 1..9 opens at 160 + 16 * (level - 1), closes eight counts
-            // below it. This selects thresholds only, not AM demodulation.
-            // Preserve any supplied acquisition or threshold error.
-            //
-            // The scale is an operating policy, not a measured noise floor
-            // or proof of channel vacancy. CW audio remains independently
-            // open; transmitter admission still rejects detected carrier.
+            // CW bypasses FM noise/glitch classification. Retaining only the factory FM RSSI pair would make that composite detector more permissive than its calibrated six-column definition.
+            // Use the existing explicit AM RSSI scale for carrier admission: SQL 1..9 opens at 160 + 16 * (level - 1), closes eight counts below it. This selects thresholds only, not AM demodulation. Preserve any supplied acquisition or threshold error.
+            // The scale is an operating policy, not a measured noise floor or proof of channel vacancy. CW audio remains independently open; transmitter admission still rejects detected carrier.
             thresholds.and_then(|_| Thresholds::am(request.squelch))
         } else {
             thresholds
@@ -925,8 +864,7 @@ impl Receiver {
             self.gate = Gate::new();
             self.next_sample = now;
 
-            // Leaving bypass or changing a tone must reacquire hardware
-            // status, not inherit the preceding matched-tone latch.
+            // Leaving bypass or changing a tone must reacquire hardware status, not inherit the preceding matched-tone latch.
             if reset_tone && matches!(self.phase, Phase::Settle | Phase::Receive) {
                 self.frequency = request.frequency;
                 self.narrow = request.narrow;
@@ -997,8 +935,7 @@ impl Receiver {
             self.next_check = now.wrapping_add(1_000);
         }
 
-        // Tone and VOX share acknowledgement. RSSI/noise/glitch retain
-        // their own sampling cadence. FSK has neither of these consumers.
+        // Tone and VOX share acknowledgement. RSSI/noise/glitch retain their own sampling cadence. FSK has neither of these consumers.
         if (self.rx_signal != 0 || self.vox.active())
             && reached(now, self.next_events)
         {
@@ -1045,9 +982,7 @@ impl Receiver {
                 now,
                 Metrics {
                     rssi: self.rssi,
-                    // The fast CW envelope does not replace this carrier
-                    // admission history. FM noise/glitch cannot classify
-                    // a CW carrier; their raw observations remain visible.
+                    // The fast CW envelope does not replace this carrier admission history. FM noise/glitch cannot classify a CW carrier; their raw observations remain visible.
                     noise: if self.cw_active() { 0 } else { self.noise },
                     glitch: if self.cw_active() { 0 } else { self.glitch },
                 },
@@ -1073,6 +1008,19 @@ impl Receiver {
                 )
             };
             if let Err(error) = self.audio(audio) {
+                self.fail(error);
+            }
+        }
+
+        // The tone detector and identification modem cannot acknowledge the same event set. A configured CTCSS or DCS selection takes precedence. SQL, speaker gating and raw RSSI continue normally.
+        #[cfg(feature = "ptt-id")]
+        if matches!(self.phase, Phase::Receive) {
+            let enabled = self.id_requested
+                && !self.am && !self.cw_active()
+                && self.rx_signal == 0 && !self.vox.active()
+                && !self.monitor && !ptt;
+
+            if let Err(error) = self.identification.receive(now, enabled) {
                 self.fail(error);
             }
         }

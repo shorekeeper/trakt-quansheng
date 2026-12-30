@@ -1,23 +1,8 @@
 //! Sequential, muted RSSI overview using the existing receiver.
-//!
-//! Up to 64 points surround the current frequency within its receive band.
-//! A same-band scan range clips the window. Every point waits for Receive
-//! state and then for a new receiver sample; pre-retune metrics are not used.
-//! One point has a 1000-tick deadline. Failure stops the sweep.
-//!
-//! Sampling stores raw RSSI and noise. A point passes the independent scope
-//! threshold when RSSI is at least its threshold and, for FM, noise is no
-//! greater than its threshold. AM ignores the FM noise discriminator.
-//! This classification does not reuse or change normal SQL.
-//!
-//! Plot height is relative to the observed range with a minimum span of 32
-//! indicator units. It is not calibrated dBm, an FFT, or a simultaneous view.
-//! The receiver is muted for the entire overview, including paused inspection.
-//!
-//! Menu pauses or resumes. Arrows pause and select a point; F selects the
-//! strongest measured point. Side2 returns that frequency to the VFO.
-//! Exit restores the original operation state. No sweep sample changes
-//! saved tuning positions or starts an automatic save.
+//! Up to 64 points surround the current frequency within its receive band. A same-band scan range clips the window. Every point waits for Receive state and then for a new receiver sample; pre-retune metrics are not used. One point has a 1000-tick deadline. Failure stops the sweep.
+//! Sampling stores raw RSSI and noise. A point passes the independent scope threshold when RSSI is at least its threshold and, for FM, noise is no greater than its threshold. AM ignores the FM noise discriminator. This classification does not reuse or change normal SQL.
+//! Plot height is relative to the observed range with a minimum span of 32 indicator units. It is not calibrated dBm, an FFT, or a simultaneous view. The receiver is muted for the entire overview, including paused inspection.
+//! Menu pauses or resumes. Arrows pause and select a point; F selects the strongest measured point. Side2 returns that frequency to the VFO. Exit restores the original operation state. No sweep sample changes saved tuning positions or starts an automatic save.
 
 use core::ptr::addr_of_mut;
 
@@ -49,11 +34,47 @@ pub(super) enum Effect {
 }
 
 const fn step(selection: u8) -> u32 {
-    match selection {
-        0 => 12_500,
-        1 => 25_000,
-        _ => 100_000,
+    let value = crate::steps::hz(selection as u32);
+    assert!(value != 0);
+    value
+}
+
+/// Third-channel windows operate in absolute carrier indices. Rounding each point independently prevents cumulative displacement across the 64 samples. A range containing no exact carrier retains its lower frequency as a single bounded observation.
+const fn third_window(
+    center: u32, lower: u32, upper: u32,
+) -> (u32, usize, u32) {
+    let mut first = crate::steps::third_index(lower);
+
+    if crate::steps::third_frequency(first) < lower {
+        first += 1;
     }
+
+    let last = crate::steps::third_index(upper);
+
+    if first > last {
+        return (lower, 1, 10);
+    }
+
+    let available = last - first + 1;
+    let count = if available > 64 { 64 } else { available };
+    let maximum = last + 1 - count;
+
+    let desired = crate::steps::third_index(center)
+        .saturating_sub(count / 2);
+
+    let start = if desired < first {
+        first
+    } else if desired > maximum {
+        maximum
+    } else {
+        desired
+    };
+
+    (
+        crate::steps::third_frequency(start),
+        count as usize,
+        crate::steps::THIRD,
+    )
 }
 
 const fn window(center: u32, preferences: Preferences) -> (u32, usize, u32) {
@@ -61,13 +82,17 @@ const fn window(center: u32, preferences: Preferences) -> (u32, usize, u32) {
     let same_band = crate::profile::receive_span(preferences.lower)
         == crate::profile::receive_span(center);
 
-    // A saved range clips only a center inside the same contiguous interval.
-    // Sharing an LNA does not permit a window that crosses the RF gap.
+    // A saved range clips only a center inside the same contiguous interval. Sharing an LNA does not permit a window that crosses the RF gap.
     let configured = same_band
         && center >= preferences.lower && center <= preferences.upper;
     let lower = if configured { preferences.lower } else { path_lower };
     let upper = if configured { preferences.upper } else { path_upper };
     let spacing = step(preferences.spectrum_step);
+
+    if spacing == crate::steps::THIRD {
+        return third_window(center, lower, upper);
+    }
+
     let available = (upper - lower) / spacing + 1;
     let count = if available > 64 { 64 } else { available as usize };
     let span = (count as u32 - 1) * spacing;
@@ -105,8 +130,7 @@ pub(super) struct Scope {
 }
 
 impl Scope {
-    /// construct once after BSS initialization. The static sample
-    /// arrays belong exclusively to this foreground owner.
+    /// construct once after BSS initialization. The static sample arrays belong exclusively to this foreground owner.
     pub(super) unsafe fn new() -> Self {
         Self {
             samples: unsafe { &mut *addr_of_mut!(TRAKT_SCOPE) },
@@ -151,8 +175,14 @@ impl Scope {
         self.first = first;
         self.count = count;
         self.spacing = spacing;
-        self.cursor = ((request.frequency.saturating_sub(first) / spacing) as usize)
-            .min(count - 1);
+        let position = if spacing == crate::steps::THIRD {
+            crate::steps::third_index(request.frequency)
+                .saturating_sub(crate::steps::third_index(first))
+        } else {
+            request.frequency.saturating_sub(first) / spacing
+        };
+
+        self.cursor = (position as usize).min(count - 1);
 
         self.samples.rssi.fill(0);
         self.samples.noise.fill(0);
@@ -168,7 +198,13 @@ impl Scope {
     }
 
     fn frequency(&self, index: usize) -> u32 {
-        self.first + index as u32 * self.spacing
+        if self.spacing == crate::steps::THIRD {
+            crate::steps::third_frequency(
+                crate::steps::third_index(self.first) + index as u32,
+            )
+        } else {
+            self.first + index as u32 * self.spacing
+        }
     }
 
     pub(super) fn request(&self) -> Request {

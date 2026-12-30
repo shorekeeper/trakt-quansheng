@@ -1,26 +1,9 @@
 //! Alternating sector records with explicit write admission.
-//!
-//! Boot and Load read all 4096 bytes of both sectors. Bytes after the record
-//! must be erased; otherwise the sector is foreign and cannot be reclaimed.
-//! A valid latest record is then read again before it is applied to RAM.
-//! No boot path erases or programs memory.
-//!
-//! Save snapshots RAM once and targets only the inactive sector. It checks
-//! protection, enables writes, erases, verifies all erased bytes, programs
-//! two body fragments, and compares their complete readback. A separate
-//! four-byte commit is programmed only after that comparison.
-//!
-//! Every mutation verifies WEL before issue and WIP/WEL after completion.
-//! Program and commit get 100 ticks; erase gets 1000. A complete request gets
-//! 5000 ticks. The foreground executes at most 128 transport steps per pass.
-//!
-//! TestTorn follows Save through body verification but deliberately omits
-//! commit. It requires an existing valid record and preserves its selection.
-//! This tests protocol recovery, not the electrical effects of a brownout.
-//!
-//! Failure disables the shared transport and requires a reset before further
-//! I/O. An accepted flash operation may finish after a wire failure; boot
-//! rescans instead of trusting the interrupted session's metadata.
+//! Boot and Load read all 4096 bytes of both sectors. Bytes after the record must be erased; otherwise the sector is foreign and cannot be reclaimed. A valid latest record is then read again before it is applied to RAM. No boot path erases or programs memory.
+//! Save snapshots RAM once and targets only the inactive sector. It checks protection, enables writes, erases, verifies all erased bytes, programs two body fragments, and compares their complete readback. A separate four-byte commit is programmed only after that comparison.
+//! Every mutation verifies WEL before issue and WIP/WEL after completion. Program and commit get 100 ticks; erase gets 1000. A complete request gets 5000 ticks. The foreground executes at most 128 transport steps per pass.
+//! TestTorn follows Save through body verification but deliberately omits commit. It requires an existing valid record and preserves its selection. This tests protocol recovery, not the electrical effects of a brownout.
+//! Failure disables the shared transport and requires a reset before further I/O. An accepted flash operation may finish after a wire failure; boot rescans instead of trusting the interrupted session's metadata.
 
 use core::ptr::addr_of_mut;
 
@@ -156,8 +139,7 @@ pub(crate) struct Journal {
 }
 
 impl Journal {
-    /// construct once after BSS initialization. No other context
-    /// may access the static workspace or journal record.
+    /// construct once after BSS initialization. No other context may access the static workspace or journal record.
     pub(crate) unsafe fn new() -> Self {
         Self {
             work: unsafe { &mut *addr_of_mut!(TRAKT_JOURNAL_WORK) },
@@ -285,8 +267,7 @@ impl Journal {
         self.deadline = now.wrapping_add(5_000);
     }
 
-    /// Published only after committed readback, calibration CRC comparison,
-    /// and write-disable verification. TestTorn never sets this event.
+    /// Published only after committed readback, calibration CRC comparison, and write-disable verification. TestTorn never sets this event.
     pub(crate) fn take_saved(&mut self) -> bool {
         let completed = self.saved_event;
         self.saved_event = false;

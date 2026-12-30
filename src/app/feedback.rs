@@ -1,21 +1,7 @@
 //! Short local UI cues under exclusive RF ownership.
-//!
-//! At most one cue is pending. More important action feedback may replace
-//! navigation feedback. Temporary ineligibility retains the cue until its
-//! 250-tick expiry; expiry or a disabled selection discards it. Retuning
-//! therefore need not lose feedback, but old cues cannot replay indefinitely.
-//! No key repeat produces a cue.
-//!
-//! A cue starts only on an idle or settled, silent receiver. Carrier audio,
-//! monitor, scanning, Spectrum, storage work, and TX exclude playback.
-//! PTT cancels playback immediately. Receiver restoration completes before
-//! normal TX dispatch resumes, avoiding a PTT error caused by beep recovery.
-//!
-//! Local playback temporarily parks RF. The existing receive calibration
-//! and profile are retained; restoration uses the ordinary tune sequence
-//! rather than rebuilding all presets. SQL starts with fresh history.
-//! A failed local transition uses the common RF-off trap.
-//!
+//! At most one cue is pending. More important action feedback may replace navigation feedback. Temporary ineligibility retains the cue until its 250-tick expiry; expiry or a disabled selection discards it. Retuning therefore need not lose feedback, but old cues cannot replay indefinitely. No key repeat produces a cue.
+//! A cue starts only on an idle or settled, silent receiver. Carrier audio, monitor, scanning, Spectrum, storage work, and TX exclude playback. PTT cancels playback immediately. Receiver restoration completes before normal TX dispatch resumes, avoiding a PTT error caused by beep recovery.
+//! Local playback temporarily parks RF. The existing receive calibration and profile are retained; restoration uses the ordinary tune sequence rather than rebuilding all presets. SQL starts with fresh history. A failed local transition uses the common RF-off trap.
 //! Beeps do not authorize TX and are independent of Roger and permit audio.
 
 use crate::app::{
@@ -37,6 +23,8 @@ pub(super) enum Cue {
     Delete,
     Saved,
     Reject,
+    Roger(u8),
+    Permit(u8),
 }
 
 const KEY: [Note; 1] = [
@@ -78,6 +66,7 @@ const REJECT: [Note; 3] = [
 impl Cue {
     const fn priority(self) -> u8 {
         match self {
+            Self::Roger(_) | Self::Permit(_) => 5,
             Self::Key => 0,
             Self::Enter | Self::Back => 1,
             Self::Apply | Self::Delete => 2,
@@ -86,12 +75,18 @@ impl Cue {
     }
 
     const fn notes(self, mode: u8) -> &'static [Note] {
+        // Explicit audition is independent of optional navigation sounds. Off and hardware-clocked MDC have no local note sequence.
+        match self {
+            Self::Roger(index) => return super::sound::roger(index),
+            Self::Permit(index) => return super::sound::permit(index),
+            _ => {}
+        }
+
         if mode == 0 {
             return &[];
         }
 
-        // Every enabled UI mode keeps rejection acoustically distinct.
-        // Off still suppresses this cue; RF ownership gates remain unchanged.
+        // Every enabled UI mode keeps rejection acoustically distinct. Off still suppresses this cue; RF ownership gates remain unchanged.
         if mode == 1 && !matches!(self, Self::Reject) {
             return &KEY;
         }
@@ -108,6 +103,7 @@ impl Cue {
             Self::Delete => &DELETE,
             Self::Saved => &SAVED,
             Self::Reject => &REJECT,
+            Self::Roger(_) | Self::Permit(_) => &[],
         }
     }
 }
@@ -117,6 +113,7 @@ pub(super) struct Feedback {
     expires: u32,
     local: Local,
     restore_rx: bool,
+    audition: bool,
     recovering: bool,
     recovery_deadline: u32,
 }
@@ -128,12 +125,25 @@ impl Feedback {
             expires: 0,
             local: Local::new(),
             restore_rx: false,
+            audition: false,
             recovering: false,
             recovery_deadline: 0,
         }
     }
 
     pub(super) fn offer(&mut self, cue: Cue, now: u32, mode: u8) {
+        if matches!(cue, Cue::Roger(_) | Cue::Permit(_)) {
+            // Audition is valid only during this foreground pass. Busy playback, active reception or another resource owner causes the request to expire rather than replaying it after Exit.
+            self.pending = if !self.busy() && !cue.notes(mode).is_empty() {
+                Some(cue)
+            } else {
+                None
+            };
+
+            self.expires = now.wrapping_add(1);
+            return;
+        }
+
         if cue.notes(mode).is_empty() {
             return;
         }
@@ -150,6 +160,11 @@ impl Feedback {
 
     pub(super) fn busy(&self) -> bool {
         self.local.active() || self.recovering
+    }
+
+    /// Explicit audition remains audible with optional UI feedback off. PTT and loss of playback eligibility still cancel it immediately.
+    pub(super) fn audition(&self) -> bool {
+        self.audition && self.local.active()
     }
 
     pub(super) fn local_active(&self) -> bool {
@@ -209,6 +224,7 @@ impl Feedback {
         }
 
         self.pending = None;
+        self.audition = matches!(cue, Cue::Roger(_) | Cue::Permit(_));
         self.restore_rx = settled && request.enabled;
         receiver.suspend_for_tx();
 
@@ -276,6 +292,33 @@ const _: () = {
     assert!(Cue::Reject.notes(1).len() == 3);
     assert!(Cue::Reject.notes(2).len() == 3);
     assert!(Cue::Reject.notes(3).len() == 3);
+    assert!(Cue::Roger(0).notes(0).is_empty());
+    assert!(Cue::Roger(4).notes(0).is_empty());
+    assert!(Cue::Permit(0).notes(0).is_empty());
+
+    assert!(Cue::Roger(11).notes(0).len() == 2);
+    assert!(Cue::Roger(14).notes(0).len() == 11);
+    assert!(Cue::Permit(13).notes(0).len() == 9);
+
+    assert!(Cue::Permit(14).notes(0).len() == 4);
+    assert!(Cue::Permit(15).notes(0).len() == 5);
+    assert!(Cue::Permit(16).notes(0)[0].hz == 2525);
+    assert!(Cue::Permit(17).notes(0).len() == 3);
+    assert!(Cue::Permit(18).notes(0).len() == 7);
+
+    assert!(Cue::Roger(15).notes(0)[0].hz == 2475);
+    assert!(Cue::Roger(16).notes(0).len() == 2);
+    assert!(Cue::Roger(17).notes(0).len() == 3);
+    assert!(Cue::Roger(18).notes(0).len() == 7);
+    assert!(Cue::Roger(19).notes(0).len() == 7);
+    assert!(Cue::Roger(20).notes(0).len() == 5);
+
+    assert!(Cue::Permit(19).notes(0).is_empty());
+    assert!(Cue::Roger(21).notes(0).is_empty());
+
+    assert!(Cue::Roger(14).notes(1).len() == 11);
+    assert!(Cue::Permit(13).notes(2).len() == 9);
+
     assert!(Cue::Saved.priority() > Cue::Key.priority());
     assert!(Cue::Delete.priority() > Cue::Enter.priority());
 

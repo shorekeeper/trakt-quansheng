@@ -1,33 +1,9 @@
 //! Fixed channel request framing with one immutable staged payload.
-//!
-//! LF-terminated headers:
-//!   TKCE: request current-schema export
-//!   TKCI: import schema 1
-//!   TKDI: import schema 2
-//!   TKEI: import schema 3
-//!   TKFI: import schema 4
-//!   TKGI: import schema 5
-//!   TKHI: import schema 6
-//!   TKII: import schema 7
-//!   TKJI: import schema 8
-//!   TKKI: import schema 9
-//!
-//! Each import body contains exactly 320 bytes plus four little-endian CRC32
-//! bytes. The header fixes its schema. A complete CRC-checked payload remains
-//! immutable until the application owner releases it.
-//!
-//! An import header received while pending starts a discard-only body. It
-//! cannot replace bytes or schema, even if the pending payload is released
-//! before the discarded body's final byte. Binary mode includes the final CRC
-//! byte and excludes ordinary command matching for the complete body.
-//!
-//! A partial body expires after more than 1000 observed ticks without a byte.
-//! Framing reset preserves a complete staged import. No sequence number exists
-//! to identify a delayed body tail after resynchronization.
-//!
-//! The decoder has no peripheral access. The transport supplies bytes, ticks,
-//! and loss notifications. The application separately validates channel fields
-//! and obtains local confirmation before RAM mutation.
+//! LF-terminated headers: TKCE: request current-schema export TKCI: import schema 1 TKDI: import schema 2 TKEI: import schema 3 TKFI: import schema 4 TKGI: import schema 5 TKHI: import schema 6 TKII: import schema 7 TKJI: import schema 8 TKKI: import schema 9 TKLI: import schema 10
+//! Each import body contains exactly 320 bytes plus four little-endian CRC32 bytes. The header fixes its schema. A complete CRC-checked payload remains immutable until the application owner releases it.
+//! An import header received while pending starts a discard-only body. It cannot replace bytes or schema, even if the pending payload is released before the discarded body's final byte. Binary mode includes the final CRC byte and excludes ordinary command matching for the complete body.
+//! A partial body expires after more than 1000 observed ticks without a byte. Framing reset preserves a complete staged import. No sequence number exists to identify a delayed body tail after resynchronization.
+//! The decoder has no peripheral access. The transport supplies bytes, ticks, and loss notifications. The application separately validates channel fields and obtains local confirmation before RAM mutation.
 
 use core::ptr::addr_of_mut;
 
@@ -59,9 +35,7 @@ pub(crate) struct Decoder<'a> {
 }
 
 impl Decoder<'static> {
-    /// Construct once after BSS initialization. The foreground decoder
-    /// exclusively owns TRAKT_CHANNEL_RX; neither an ISR nor another
-    /// decoder may borrow the buffer while this instance exists.
+    /// Construct once after BSS initialization. The foreground decoder exclusively owns TRAKT_CHANNEL_RX; neither an ISR nor another decoder may borrow the buffer while this instance exists.
     pub(crate) unsafe fn new() -> Self {
         Self::with_payload(unsafe { &mut *addr_of_mut!(TRAKT_CHANNEL_RX) })
     }
@@ -82,8 +56,7 @@ impl<'a> Decoder<'a> {
         }
     }
 
-    /// Includes discard-only bodies. The UART owner must suppress its
-    /// ordinary command matcher for every byte consumed in either mode.
+    /// Includes discard-only bodies. The UART owner must suppress its ordinary command matcher for every byte consumed in either mode.
     pub(crate) const fn receiving(&self) -> bool {
         self.receiving
     }
@@ -104,8 +77,7 @@ impl<'a> Decoder<'a> {
         }
     }
 
-    /// Releases the staged payload without changing an in-progress
-    /// discard decision or resetting command/body framing.
+    /// Releases the staged payload without changing an in-progress discard decision or resetting command/body framing.
     pub(crate) const fn finish(&mut self) {
         self.pending = false;
     }
@@ -159,7 +131,7 @@ impl<'a> Decoder<'a> {
         let matches = match self.matched {
             0 => value == b'T',
             1 => value == b'K',
-            2 => matches!(value, b'C' | b'D' | b'E' | b'F' | b'G' | b'H' | b'I' | b'J' | b'K'),
+            2 => matches!(value, b'C'..=b'L'),
             3 => value == b'I' || (self.prefix[2] == b'C' && value == b'E'),
             4 => value == b'\n',
             _ => false,
@@ -189,17 +161,8 @@ impl<'a> Decoder<'a> {
             self.receiving = true;
             self.discard = self.pending;
             if !self.discard {
-                self.version = match self.prefix[2] {
-                    b'C' => 1,
-                    b'D' => 2,
-                    b'E' => 3,
-                    b'F' => 4,
-                    b'G' => 5,
-                    b'H' => 6,
-                    b'I' => 7,
-                    b'J' => 8,
-                    _ => 9,
-                };
+                // The accepted header letters C through L map directly to schema numbers one through ten.
+                self.version = self.prefix[2] - b'C' + 1;
             }
         }
 
@@ -210,8 +173,7 @@ impl<'a> Decoder<'a> {
 pub(super) const fn fixture() -> [u8; 324] {
     let mut bytes = [0u8; 324];
 
-    // These bytes intentionally exercise framing, not channel semantics.
-    // Command-looking bytes inside a body must remain binary data.
+    // These bytes intentionally exercise framing, not channel semantics. Command-looking bytes inside a body must remain binary data.
     let commands = b"TKSS\nTKCE\nTKCI\n";
     let mut index = 0;
     while index < commands.len() {

@@ -1,30 +1,9 @@
 //! Foreground receive-signaling events and a separate audio gate.
-//!
-//! Configuration runs with RF links stopped and the amplifier muted.
-//! CTCSS retains REG_51/REG_07 programming and REG_52=028F.
-//! DCS reuses the checked word programmer with the requested N/I word.
-//! PA, MIC ADC, and TX links remain excluded by receiver control checks.
-//!
-//! CTCSS enables REG_02 events 0040/0080. DCS enables 0100/0200.
-//! Polling acknowledges at most one event set: read REG_0C, write zero to
-//! REG_02, then read REG_02. DCS event classification is read afterward
-//! from REG_0C bits 15..14. No MCU interrupt or unbounded drain loop exists.
-//!
-//! CTCSS 0040 admits and 0080 closes. DCS 0100 admits only with classifier
-//! one; 0200 closes. Classifier two denotes the programmed word's complement,
-//! not an alternative accepted polarity. Simultaneous open/close closes.
-//! These actions follow reference application use, not compatibility IRQ names.
-//!
-//! Gate tracks signaling independently of carrier SQL. Carrier closure
-//! clears admission. Initial recognition may precede carrier opening.
-//! A sample gap over 100 ticks requires retuning and fresh acquisition.
-//! Monitor bypasses signaling; SQL zero does not. PTT/Spectrum suppress audio.
-//!
-//! Diagnostic words retain current REG_0C, last nonzero REG_02, accumulated
-//! event bits, and either current REG_68 for CTCSS or the classifier from the
-//! last DCS event. History resets on park or tune. These observations are
-//! not measured tone frequency, decoder confidence, or a TX authorization.
-//! No signaling search or reverse-burst generation is performed.
+//! Configuration runs with RF links stopped and the amplifier muted. CTCSS retains REG_51/REG_07 programming and REG_52=028F. DCS reuses the checked word programmer with the requested N/I word. PA, MIC ADC, and TX links remain excluded by receiver control checks.
+//! CTCSS enables REG_02 events 0040/0080. DCS enables 0100/0200. Polling acknowledges at most one event set: read REG_0C, write zero to REG_02, then read REG_02. DCS event classification is read afterward from REG_0C bits 15..14. No MCU interrupt or unbounded drain loop exists.
+//! CTCSS 0040 admits and 0080 closes. DCS 0100 admits only with classifier one; 0200 closes. Classifier two denotes the programmed word's complement, not an alternative accepted polarity. Simultaneous open/close closes. These actions follow reference application use, not compatibility IRQ names.
+//! Gate tracks signaling independently of carrier SQL. Carrier closure clears admission. Initial recognition may precede carrier opening. A sample gap over 100 ticks requires retuning and fresh acquisition. Monitor bypasses signaling; SQL zero does not. PTT/Spectrum suppress audio.
+//! Diagnostic words retain current REG_0C, last nonzero REG_02, accumulated event bits, and either current REG_68 for CTCSS or the classifier from the last DCS event. History resets on park or tune. These observations are not measured tone frequency, decoder confidence, or a TX authorization. No signaling search or reverse-burst generation is performed.
 
 use super::{read, subtone, write};
 
@@ -43,11 +22,7 @@ const fn event_mask(value: u16) -> u16 {
     if value == 0 { 0 } else if digital(value) { DCS_MASK } else { MASK }
 }
 
-/// Convert hardware events into the existing gate actions. DCS type one
-/// means the programmed word matched, including a programmed inverse word.
-/// Type two is its complement and cannot open audio. Unknown classification
-/// or simultaneous open/close events revoke admission.
-/// CTCSS retains the independently verified bit-six/bit-seven behavior.
+/// Convert hardware events into the existing gate actions. DCS type one means the programmed word matched, including a programmed inverse word. Type two is its complement and cannot open audio. Unknown classification or simultaneous open/close events revoke admission. CTCSS retains the independently verified bit-six/bit-seven behavior.
 const fn admission_events(value: u16, status: u16, flags: u16) -> u16 {
     if value == 0 {
         0
@@ -62,8 +37,7 @@ const fn admission_events(value: u16, status: u16, flags: u16) -> u16 {
     }
 }
 
-/// extra admits only VOX comparator events alongside directional signaling.
-/// FIFO and all other event consumers remain excluded from this mask.
+/// extra admits only VOX comparator events alongside directional signaling. FIFO and all other event consumers remain excluded from this mask.
 pub(super) fn configure(value: u16, extra: u16) -> Result<(), u32> {
     if extra & !super::vox::MASK != 0 {
         return Err(0x513F);
@@ -77,8 +51,7 @@ pub(super) fn configure(value: u16, extra: u16) -> Result<(), u32> {
     let _ = read(0x02);
 
     if digital(value) {
-        // The shared programmer writes the checked DCS word and clock.
-        // The receiver owns parked RF here; PA and TX links stay disabled.
+        // The shared programmer writes the checked DCS word and clock. The receiver owns parked RF here; PA and TX links stay disabled.
         subtone::configure_tx(value)?;
     } else {
         subtone::configure(value)?;
@@ -115,14 +88,12 @@ fn events() -> (u16, u16) {
     write(0x02, 0);
     let flags = read(0x02);
 
-    // The reference application reads DCS classification after consuming
-    // the event. Do not substitute a pre-acknowledgement classification.
+    // The reference application reads DCS classification after consuming the event. Do not substitute a pre-acknowledgement classification.
     let status = if flags & DCS_MASK != 0 { read(0x0C) } else { status };
     (status, flags)
 }
 
-/// Retain sparse events across ordinary samples with no pending request.
-/// REG_68 is observational only and does not contribute to admission.
+/// Retain sparse events across ordinary samples with no pending request. REG_68 is observational only and does not contribute to admission.
 const fn debug_sample(
     previous: [u16; 4],
     status: u16,
@@ -156,9 +127,7 @@ impl Gate {
         }
     }
 
-    /// Called at the receiver's tone sample point. Acknowledge and consume
-    /// at most one event set, then update the tone gate. Additional REG_68
-    /// reads exist only with debug-tools and never authorize audio.
+    /// Called at the receiver's tone sample point. Acknowledge and consume at most one event set, then update the tone gate. Additional REG_68 reads exist only with debug-tools and never authorize audio.
     pub(super) fn poll(&mut self, now: u32, value: u16) -> u16 {
         let (status, flags) = events();
         self.observe(now, admission_events(value, status, flags));
@@ -179,8 +148,7 @@ impl Gate {
         flags
     }
 
-    /// The view has a fixed shape for screen type checking. A build without
-    /// diagnostics stores no raw history and returns an empty observation.
+    /// The view has a fixed shape for screen type checking. A build without diagnostics stores no raw history and returns an empty observation.
     pub(super) const fn diagnostic(&self) -> [u16; 4] {
         #[cfg(feature = "debug-tools")]
         {
@@ -264,8 +232,7 @@ const _: () = {
 };
 
 const _: () = {
-    // Literal event values keep these checks independent of symbolic
-    // names that could otherwise make an inverted mapping self-consistent.
+    // Literal event values keep these checks independent of symbolic names that could otherwise make an inverted mapping self-consistent.
     assert!(MASK == 0x00C0);
     let mut raw = Gate::new();
     assert!(!raw.audio(true, true, false, false));

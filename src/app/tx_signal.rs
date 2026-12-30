@@ -1,16 +1,7 @@
 //! Detached signaling editor shared by RX/TX, VFOs, and channels.
-//!
-//! Type selects Off, CTCSS, DCS normal, or DCS inverted. Value opens a
-//! candidate subview; Apply returns one checked selection. EXIT discards
-//! a value edit first, then the complete draft. No key repeat confirms.
-//!
-//! In the value subview, arrows cycle admitted values. DCS also accepts
-//! exactly three octal digits; F deletes a digit. Digits 8 and 9 cannot
-//! enter a DCS code. Partial or uncatalogued input cannot be accepted.
-//! CTCSS values use the checked frequency catalog rather than free input.
-//!
-//! Type changes retain the detached CTCSS and DCS candidates, but only one
-//! encoded selection can be applied. No event writes settings or RF.
+//! Type selects Off, CTCSS, DCS normal, or DCS inverted. Value opens a candidate subview; Apply returns one checked selection. EXIT discards a value edit first, then the complete draft. No key repeat confirms.
+//! In the value subview, arrows cycle admitted values. DCS also accepts exactly three octal digits; F deletes a digit. Digits 8 and 9 cannot enter a DCS code. Partial or uncatalogued input cannot be accepted. CTCSS values use the checked frequency catalog rather than free input.
+//! Type changes retain the detached CTCSS and DCS candidates, but only one encoded selection can be applied. No event writes settings or RF.
 
 use crate::drivers::keyboard::{Edge, Event, Key};
 use crate::{ctcss, dcs};
@@ -73,7 +64,8 @@ impl Editor {
         self.encoded(if self.kind == 1 { self.tone } else { self.code })
     }
 
-    // RX and TX callers share the same detached signaling editor.
+    // RX and TX use the same input entry. Catalog validation remains independent of the current RF owner and hardware configuration.
+    #[link_section = ".text.trakt_editor_signal_key"]
     #[inline(never)]
     pub(super) const fn key(&mut self, event: Event) -> Option<Effect> {
         if !matches!(event.edge, Edge::Down | Edge::Repeat) { return None; }
@@ -205,7 +197,8 @@ impl Editor {
         text
     }
 
-    // Directional labels are arguments to one shared signaling renderer.
+    // Direction selects labels only. Rendering neither updates the draft nor acquires the signaling detector or transmitter.
+    #[link_section = ".text.trakt_editor_signal_render"]
     #[inline(never)]
     pub(super) fn render(&self, frame: &mut Frame, receive: bool) {
         frame.clear();

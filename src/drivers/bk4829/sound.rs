@@ -1,20 +1,9 @@
 //! Exclusive BK4829 tone ownership for local cues and transmitted tails.
-//!
-//! Local audio enables AF DAC and DSP without PLL, RX links, MIC ADC, or PA.
-//! Its exact control tuple is verified before the speaker is enabled.
-//! Completion restores the audio gain and tone frequency, then parks RF.
-//!
-//! Tone tails run only within an already admitted transmitter. The caller
-//! disables MIC ADC first; synthetic tones must not mix with live speech.
-//! Tail completion and cancellation disable both generators and FSK.
-//!
-//! The MDC option is the reference port's fixed FSK Roger pattern. It has
-//! no configurable unit identifier and is not a general MDC1200 encoder.
-//! The hardware clocks its payload; foreground does not schedule symbols.
-//! Its fixed wait bounds emission time but does not prove successful decode.
-//!
-//! Frequency words use the BK4829 port's rounded oscillator conversion.
-//! No audio-register readback is interpreted as proof of mute.
+//! Local audio enables AF DAC and DSP without PLL, RX links, MIC ADC, or PA. Its exact control tuple is verified before the speaker is enabled. Completion restores the audio gain and tone frequency, then parks RF.
+//! Tone tails run only within an already admitted transmitter. The caller disables MIC ADC first; synthetic tones must not mix with live speech. Tail completion and cancellation disable both generators and FSK.
+//! The MDC option is the reference port's fixed FSK Roger pattern. It has no configurable unit identifier and is not a general MDC1200 encoder. The hardware clocks its payload; foreground does not schedule symbols. Its fixed wait bounds emission time but does not prove successful decode.
+//! Generated Roger profiles use the existing Tone1 timeline and gain code. Their selection does not change the PA profile, microphone exclusion, packet ownership, remaining TOT admission, or six-hundred-tick tail deadline. Selection four alone uses the fixed MDC pattern.
+//! Frequency words use the BK4829 port's rounded oscillator conversion. No audio-register readback is interpreted as proof of mute.
 
 use super::{inhibit, read, verify, verify_transmit, write};
 use crate::app::{
@@ -105,12 +94,8 @@ impl Local {
         self.start_gain(now, notes, 28)
     }
 
-    /// Prepare a muted local path before enabling the speaker. The note
-    /// timeline starts only after speaker settling, so its duration does
-    /// not include amplifier startup.
-    ///
-    /// The caller must exclusively own the parked RF transport. All waits
-    /// use foreground deadlines; no delay loop blocks input or watchdog work.
+    /// Prepare a muted local path before enabling the speaker. The note timeline starts only after speaker settling, so its duration does not include amplifier startup.
+    /// The caller must exclusively own the parked RF transport. All waits use foreground deadlines; no delay loop blocks input or watchdog work.
     pub(crate) fn start_gain(
         &mut self,
         now: u32,
@@ -152,8 +137,7 @@ impl Local {
     }
 
     fn park(&mut self) {
-        // Cancellation removes speaker output immediately. Ordinary
-        // completion reaches this after the separate mute/off delays.
+        // Cancellation removes speaker output immediately. Ordinary completion reaches this after the separate mute/off delays.
         amplifier(false);
         write(0x50, 0xBB18);
         write(0x70, 0);
@@ -191,8 +175,7 @@ impl Local {
         match self.phase {
             LocalPhase::DspSettle => {
                 if reached(now, self.wake_at) {
-                    // Keep both the generator and AF input silent while
-                    // the external amplifier reaches its operating state.
+                    // Keep both the generator and AF input silent while the external amplifier reaches its operating state.
                     amplifier(true);
                     self.phase = LocalPhase::SpeakerSettle;
                     self.wake_at = now.wrapping_add(SPEAKER_SETTLE);
@@ -303,9 +286,7 @@ impl Tail {
         }
     }
 
-    /// Start one status packet inside the already admitted attempt.
-    /// MIC ADC is disabled by the transmitter before this call. The packet
-    /// owns no new PA admission and cannot refresh the enclosing TOT.
+    /// Start one status packet inside the already admitted attempt. MIC ADC is disabled by the transmitter before this call. The packet owns no new PA admission and cannot refresh the enclosing TOT.
     #[cfg(feature = "fsk")]
     pub(crate) fn start_fsk(&mut self, now: u32, status: u8) {
         assert!(matches!(self.phase, TailPhase::Idle));
@@ -324,9 +305,7 @@ impl Tail {
         ));
     }
 
-    /// Start the captured message within an already admitted voice attempt,
-    /// at the same normal-release position as a status packet. No new PA,
-    /// frequency, power, or deadline admission occurs here.
+    /// Start the captured message within an already admitted voice attempt, at the same normal-release position as a status packet. No new PA, frequency, power, or deadline admission occurs here.
     #[cfg(feature = "fsk")]
     pub(crate) fn start_message(&mut self, now: u32, message: crate::link::Message) {
         assert!(matches!(self.phase, TailPhase::Idle));
@@ -336,9 +315,7 @@ impl Tail {
         self.phase = TailPhase::Packet(super::fsk::Tx::start_message(now, message));
     }
 
-    /// Automatic acknowledgement uses the same packet owner as the manual
-    /// message tail. The transmitter has already admitted RF, selected the
-    /// calibrated PA profile, and excluded MIC ADC and voice unmute.
+    /// Automatic acknowledgement uses the same packet owner as the manual message tail. The transmitter has already admitted RF, selected the calibrated PA profile, and excluded MIC ADC and voice unmute.
     #[cfg(feature = "fsk")]
     pub(crate) fn start_ack(&mut self, now: u32, packet: crate::link::Packet) {
         assert!(matches!(self.phase, TailPhase::Idle));
@@ -348,8 +325,7 @@ impl Tail {
         self.phase = TailPhase::Packet(super::fsk::Tx::start_ack(now, packet));
     }
 
-    /// Local packet errors are distinct from remote delivery. Ordinary
-    /// tone and MDC tails retain their existing zero outcome.
+    /// Local packet errors are distinct from remote delivery. Ordinary tone and MDC tails retain their existing zero outcome.
     pub(crate) fn error(&self) -> u32 {
         #[cfg(feature = "fsk")]
         {
@@ -361,11 +337,9 @@ impl Tail {
         }
     }
 
-    /// Requires a live, checked transmitter with MIC ADC disabled.
-    /// The caller retains its admitted PA profile and original TX deadline;
-    /// this sound owner neither selects power nor extends that deadline.
+    /// Requires a live, checked transmitter with MIC ADC disabled. The caller retains its admitted PA profile and original TX deadline; this sound owner neither selects power nor extends that deadline.
     pub(crate) fn start(&mut self, now: u32, selection: u8) {
-        assert!(selection >= 1 && selection <= 4);
+        assert!(selection >= 1 && (selection as u32) < sound::ROGER_COUNT);
         assert!(matches!(self.phase, TailPhase::Idle));
 
         #[cfg(feature = "fsk")]
@@ -390,8 +364,7 @@ impl Tail {
         }
     }
 
-    /// Cancellation does not wait for FSK or a note deadline.
-    /// The RF owner must remove PA drive before invoking this cleanup.
+    /// Cancellation does not wait for FSK or a note deadline. The RF owner must remove PA drive before invoking this cleanup.
     pub(crate) fn cancel(&mut self) {
         if matches!(self.phase, TailPhase::Idle) { return; }
 
@@ -410,8 +383,7 @@ impl Tail {
         self.phase = TailPhase::Idle;
     }
 
-    /// True ends the tail; the caller immediately disables PA and RF.
-    /// A missed deadline truncates the sound instead of extending RF time.
+    /// True ends the tail; the caller immediately disables PA and RF. A missed deadline truncates the sound instead of extending RF time.
     pub(crate) fn pump(&mut self, now: u32) -> bool {
         #[cfg(feature = "fsk")]
         if let TailPhase::Packet(packet) = &mut self.phase {
